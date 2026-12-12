@@ -1,0 +1,140 @@
+import hmac
+import json
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+
+from fastapi import Depends, FastAPI, Header, HTTPException, status
+
+from app.config import settings
+from app.llm_service import LlmService
+from app.rag_service import RagService
+from app.schemas import (
+    AnalyseTicketRequest,
+    AnalyseTicketResponse,
+    FeedbackRequest,
+    FeedbackResponse,
+    GenerateResolutionRequest,
+    GenerateResolutionResponse,
+    HealthResponse,
+    RetrieveGuidanceRequest,
+    RetrieveGuidanceResponse,
+    SourceReference,
+)
+
+rag_service = RagService(kb_path=settings.kb_path, model_name=settings.embedding_model)
+llm_service = LlmService(api_key=settings.groq_api_key, model_name=settings.groq_model)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    rag_service.load()
+    yield
+
+
+app = FastAPI(
+    title="IntelliDesk AI Service",
+    version="1.0.0",
+    description="Advisory ticket classification, priority prediction, and KB-grounded RAG drafting.",
+    lifespan=lifespan,
+)
+
+
+def verify_internal_api_key(x_internal_api_key: str | None = Header(default=None)) -> None:
+    if not x_internal_api_key or not hmac.compare_digest(x_internal_api_key, settings.internal_api_key):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing X-Internal-API-Key header.",
+        )
+
+
+@app.get("/api/ai/health", response_model=HealthResponse)
+def health_check() -> HealthResponse:
+    return HealthResponse(
+        status="ok",
+        loaded_articles=rag_service.article_count,
+        embedding_model=settings.embedding_model,
+    )
+
+
+@app.post(
+    "/api/ai/analyse-ticket",
+    response_model=AnalyseTicketResponse,
+    dependencies=[Depends(verify_internal_api_key)],
+)
+def analyse_ticket(request: AnalyseTicketRequest) -> AnalyseTicketResponse:
+    query_text = f"{request.title}\n{request.description}"
+    retrieved = rag_service.retrieve(query_text=query_text, top_k=3)
+    try:
+        return llm_service.analyse_ticket(
+            title=request.title,
+            description=request.description,
+            impact=request.impact,
+            retrieved_articles=retrieved,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+
+
+@app.post(
+    "/api/ai/retrieve-guidance",
+    response_model=RetrieveGuidanceResponse,
+    dependencies=[Depends(verify_internal_api_key)],
+)
+def retrieve_guidance(request: RetrieveGuidanceRequest) -> RetrieveGuidanceResponse:
+    retrieved = rag_service.retrieve(query_text=request.query, top_k=request.top_k)
+    try:
+        band, draft = llm_service.draft_guidance(query=request.query, retrieved_articles=retrieved)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+
+    sources = [
+        SourceReference(
+            article_id=a["article_id"],
+            title=a["title"],
+            retrieval_rank=a["retrieval_rank"],
+            similarity_score=a["similarity_score"],
+        )
+        for a in retrieved
+    ]
+
+    return RetrieveGuidanceResponse(
+        query=request.query,
+        confidence_band=band,  # type: ignore[arg-type]
+        suggested_draft=draft,
+        sources=sources,
+    )
+
+
+@app.post(
+    "/api/ai/feedback",
+    response_model=FeedbackResponse,
+    dependencies=[Depends(verify_internal_api_key)],
+)
+def log_feedback(request: FeedbackRequest) -> FeedbackResponse:
+    logged_at = datetime.now(timezone.utc).isoformat()
+    entry = request.model_dump()
+    entry["logged_at"] = logged_at
+
+    settings.feedback_log_path.parent.mkdir(parents=True, exist_ok=True)
+    with settings.feedback_log_path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+    return FeedbackResponse(status="recorded", logged_at=logged_at)
+
+
+@app.post(
+    "/api/ai/generate-resolution",
+    response_model=GenerateResolutionResponse,
+    dependencies=[Depends(verify_internal_api_key)],
+)
+def generate_resolution(request: GenerateResolutionRequest) -> GenerateResolutionResponse:
+    try:
+        return llm_service.generate_resolution(
+            ticket_title=request.ticket_title,
+            ticket_description=request.ticket_description,
+            requester_name=request.requester_name,
+            selected_steps=request.selected_steps,
+            action_type=request.action_type,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc

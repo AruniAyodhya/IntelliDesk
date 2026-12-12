@@ -1,0 +1,20 @@
+from pathlib import Path
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    groq_api_key: str = ""
+    internal_api_key: str = "intellidesk-internal-secret-2026"
+    embedding_model: str = "all-MiniLM-L6-v2"
+    groq_model: str = "openai/gpt-oss-120b"
+    kb_path: Path = Path(__file__).resolve().parent / "data" / "kb_articles.json"
+    feedback_log_path: Path = Path(__file__).resolve().parent.parent / "feedback_log.jsonl"
+
+    model_config = SettingsConfigDict(
+        env_file=Path(__file__).resolve().parent.parent / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+
+settings = Settings()
