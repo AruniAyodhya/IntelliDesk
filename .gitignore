@@ -1,0 +1,46 @@
+# Environment & secrets
+.env
+*.env
+.env.*
+!.env.example
+*.secret.json
+
+# Python / FastAPI AI Service
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+.pytest_cache/
+feedback_log.jsonl
+
+# .NET / ASP.NET Core
+bin/
+obj/
+out/
+PublishProfiles/
+TestResults/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+wwwroot/uploads/
+uploads/
+
+# Node / React / Vite
+node_modules/
+dist/
+dist-ssr/
+*.local
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Logs & OS / Editor files
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

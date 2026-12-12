@@ -1,0 +1,15 @@
+services:
+  oracle-db:
+    image: gvenzl/oracle-free:23-slim
+    container_name: intellidesk-oracle
+    ports:
+      - "1521:1521"
+    environment:
+      - ORACLE_PASSWORD=pwdID@1234
+      - APP_USER=intellidesk_user
+      - APP_USER_PASSWORD=IDUser123
+    volumes:
+      - oracle_data:/opt/oracle/oradata
+
+volumes:
+  oracle_data:
