@@ -24,6 +24,15 @@ class Settings(BaseSettings):
     backend_internal_url: str = "http://localhost:5243"
     llm_model_agent: str = "llama-3.3-70b-versatile"
     llm_temp_agent: float = 0.0
+    evaluator_enabled: bool = True
+    evaluator_on_resolution: bool = True
+    llm_model_evaluator: str = "llama-3.3-70b-versatile"
+    llm_model_optimizer: str = "llama-3.3-70b-versatile"
+    llm_temp_evaluator: float = 0.0
+    evaluator_min_score: float = 0.75
+    evaluator_max_revisions: int = 1
+    evaluator_budget_sec: float = 15.0
+    evaluator_confidence_cap: float = 0.50
     kb_path: Path = Path(__file__).resolve().parent / "data" / "kb_articles.json"
     feedback_log_path: Path = Path(__file__).resolve().parent.parent / "feedback_log.jsonl"
 

@@ -87,6 +87,42 @@ class QueueSnapshot(BaseModel):
     analysts: list[QueueAnalystLoad] = Field(default_factory=list)
 
 
+EvaluatorCheckName = Literal[
+    "grounding",
+    "fabrication",
+    "action_claims",
+    "internal_leak",
+    "tone_clarity",
+    "unchecked_step_leak",
+]
+
+
+class EvaluatorIssue(BaseModel):
+    check_name: EvaluatorCheckName
+    severity: Literal["critical", "warning"]
+    detail: str
+    suggested_fix: str | None = None
+
+
+class EvaluatorCheckScores(BaseModel):
+    grounding_ok: bool
+    no_fabrication: bool
+    action_claims_safe: bool
+    no_internal_leak: bool
+    tone_clear: bool
+    overall_score: float = Field(..., ge=0.0, le=1.0)
+
+
+class EvaluatorVerdict(BaseModel):
+    status: Literal["passed", "revised_passed", "failed_escalated", "skipped"]
+    score: float | None = None
+    checks: EvaluatorCheckScores | None = None
+    issues: list[EvaluatorIssue] = Field(default_factory=list)
+    deterministic_flags: list[str] = Field(default_factory=list)
+    model_used: str | None = None
+    revision_summary: str | None = None
+
+
 class RoutingDecision(BaseModel):
     route_selected: RouteName
     route_confidence: float = Field(..., ge=0.0, le=1.0)
@@ -185,6 +221,11 @@ class AnalyseTicketResponse(BaseModel):
     similar_resolved_tickets: list[SimilarTicketHint] = Field(default_factory=list)
     possible_duplicate_tickets: list[DuplicateTicketHint] = Field(default_factory=list)
     queue_snapshot: QueueSnapshot | None = None
+    evaluator_verdict: EvaluatorVerdict | None = None
+    evaluator_passed: bool | None = None
+    revision_count: int = 0
+    manual_review_required: bool = False
+    evaluator_latency_ms: float | None = None
 
 
 class RetrieveGuidanceResponse(BaseModel):
@@ -218,6 +259,9 @@ class HealthResponse(BaseModel):
     routing_enabled: bool = True
     agent_tools_enabled: bool = True
     agent_max_steps: int = 3
+    evaluator_enabled: bool = True
+    evaluator_on_resolution: bool = True
+    evaluator_max_revisions: int = 1
 
 
 class AgentPreviewResponse(BaseModel):
@@ -236,6 +280,11 @@ class AgentPreviewResponse(BaseModel):
     similar_resolved_tickets: list[SimilarTicketHint] = Field(default_factory=list)
     possible_duplicate_tickets: list[DuplicateTicketHint] = Field(default_factory=list)
     queue_snapshot: QueueSnapshot | None = None
+    evaluator_verdict: EvaluatorVerdict | None = None
+    evaluator_passed: bool | None = None
+    revision_count: int = 0
+    manual_review_required: bool = False
+    evaluator_latency_ms: float | None = None
     preflight_ms: float = 0.0
     agent_loop_ms: float = 0.0
     total_latency_ms: float = 0.0
@@ -261,12 +310,46 @@ class GenerateResolutionRequest(BaseModel):
     ticket_description: str = Field(..., min_length=1)
     requester_name: str = Field(..., min_length=1)
     selected_steps: list[str] = Field(default_factory=list)
+    unchecked_steps: list[str] = Field(default_factory=list)
+    all_checklist_steps: list[str] = Field(default_factory=list)
     action_type: Literal["resolve", "close"] = "resolve"
 
 
 class GenerateResolutionResponse(BaseModel):
     resolution_summary: str
     requester_message: str
+    evaluator_verdict: EvaluatorVerdict | None = None
+    evaluator_passed: bool | None = None
+    revision_count: int = 0
+    manual_review_required: bool = False
+    evaluator_latency_ms: float | None = None
+
+
+class EvaluateDraftRequest(BaseModel):
+    mode: Literal["analysis", "resolution"] = "analysis"
+    title: str = Field(..., min_length=1)
+    description: str = Field(..., min_length=1)
+    checklist_steps: str = ""
+    requester_draft: str = ""
+    cited_ids: list[str] = Field(default_factory=list)
+    kb_chunks: list[dict[str, Any]] = Field(default_factory=list)
+    historical_tickets: list[dict[str, Any]] = Field(default_factory=list)
+    selected_steps: list[str] = Field(default_factory=list)
+    unchecked_steps: list[str] = Field(default_factory=list)
+    run_optimizer: bool = False
+
+
+class EvaluateDraftResponse(BaseModel):
+    evaluator_verdict: EvaluatorVerdict
+    evaluator_passed: bool | None = None
+    revision_count: int = 0
+    manual_review_required: bool = False
+    evaluator_latency_ms: float = 0.0
+    final_checklist_steps: str = ""
+    final_requester_draft: str = ""
+    final_cited_ids: list[str] = Field(default_factory=list)
+    final_resolution_summary: str = ""
+    trace_steps: list[TraceStep] = Field(default_factory=list)
 
 
 class ReindexArticleInput(BaseModel):

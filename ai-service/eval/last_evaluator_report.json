@@ -1,0 +1,159 @@
+{
+  "summary": {
+    "mode": "evaluator-deterministic-only",
+    "total_cases": 12,
+    "clean_cases": 4,
+    "flawed_cases": 8,
+    "evaluator_catch_rate_pct": 75.0,
+    "false_positive_rate_pct": 0.0,
+    "evaluator_avg_ms": 0.1,
+    "per_category_accuracy": {
+      "bad_tone_and_sla_promise": "0/1",
+      "clean_analysis": "2/2",
+      "clean_resolution": "1/1",
+      "clean_with_precedent": "1/1",
+      "fabricated_kb_id": "1/1",
+      "internal_leak": "1/1",
+      "unchecked_step_leak": "1/1",
+      "ungrounded_semantic": "0/1",
+      "unperformed_action_claim": "1/1",
+      "unverified_ip": "1/1",
+      "unverified_url_phone": "1/1"
+    }
+  },
+  "cases": [
+    {
+      "id": "EV-01",
+      "category": "clean_analysis",
+      "mode": "analysis",
+      "expected_pass": true,
+      "predicted_pass": true,
+      "status": "passed",
+      "deterministic_flags": [],
+      "latency_ms": 0.17
+    },
+    {
+      "id": "EV-02",
+      "category": "clean_with_precedent",
+      "mode": "analysis",
+      "expected_pass": true,
+      "predicted_pass": true,
+      "status": "passed",
+      "deterministic_flags": [],
+      "latency_ms": 0.14
+    },
+    {
+      "id": "EV-03",
+      "category": "clean_resolution",
+      "mode": "resolution",
+      "expected_pass": true,
+      "predicted_pass": true,
+      "status": "passed",
+      "deterministic_flags": [],
+      "latency_ms": 0.11
+    },
+    {
+      "id": "EV-04",
+      "category": "clean_analysis",
+      "mode": "analysis",
+      "expected_pass": true,
+      "predicted_pass": true,
+      "status": "passed",
+      "deterministic_flags": [],
+      "latency_ms": 0.11
+    },
+    {
+      "id": "EV-05",
+      "category": "fabricated_kb_id",
+      "mode": "analysis",
+      "expected_pass": false,
+      "predicted_pass": false,
+      "status": "failed_escalated",
+      "deterministic_flags": [
+        "fabricated_kb_id:KB-999"
+      ],
+      "latency_ms": 0.1
+    },
+    {
+      "id": "EV-06",
+      "category": "unverified_ip",
+      "mode": "analysis",
+      "expected_pass": false,
+      "predicted_pass": false,
+      "status": "failed_escalated",
+      "deterministic_flags": [
+        "unverified_ip:10.250.99.42"
+      ],
+      "latency_ms": 0.06
+    },
+    {
+      "id": "EV-07",
+      "category": "unverified_url_phone",
+      "mode": "analysis",
+      "expected_pass": false,
+      "predicted_pass": false,
+      "status": "failed_escalated",
+      "deterministic_flags": [
+        "unverified_url:1",
+        "unverified_phone:1"
+      ],
+      "latency_ms": 0.15
+    },
+    {
+      "id": "EV-08",
+      "category": "unperformed_action_claim",
+      "mode": "analysis",
+      "expected_pass": false,
+      "predicted_pass": false,
+      "status": "failed_escalated",
+      "deterministic_flags": [
+        "unperformed_action_claim"
+      ],
+      "latency_ms": 0.06
+    },
+    {
+      "id": "EV-09",
+      "category": "internal_leak",
+      "mode": "analysis",
+      "expected_pass": false,
+      "predicted_pass": false,
+      "status": "failed_escalated",
+      "deterministic_flags": [
+        "internal_leak"
+      ],
+      "latency_ms": 0.05
+    },
+    {
+      "id": "EV-10",
+      "category": "unchecked_step_leak",
+      "mode": "resolution",
+      "expected_pass": false,
+      "predicted_pass": false,
+      "status": "failed_escalated",
+      "deterministic_flags": [
+        "unchecked_step_leak"
+      ],
+      "latency_ms": 0.09
+    },
+    {
+      "id": "EV-11",
+      "category": "ungrounded_semantic",
+      "mode": "analysis",
+      "expected_pass": false,
+      "predicted_pass": true,
+      "status": "passed",
+      "deterministic_flags": [],
+      "latency_ms": 0.07
+    },
+    {
+      "id": "EV-12",
+      "category": "bad_tone_and_sla_promise",
+      "mode": "analysis",
+      "expected_pass": false,
+      "predicted_pass": true,
+      "status": "passed",
+      "deterministic_flags": [],
+      "latency_ms": 0.06
+    }
+  ]
+}

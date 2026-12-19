@@ -13,6 +13,7 @@ if str(AI_SERVICE_ROOT) not in sys.path:
     sys.path.insert(0, str(AI_SERVICE_ROOT))
 
 from app.agent.backend_client import BackendToolClient
+from app.agent.evaluator import evaluate_and_optimize_analysis, evaluate_and_optimize_resolution, run_deterministic_checks
 from app.agent.flows import get_route_config
 from app.agent.preflight import run_preflight
 from app.agent.react_loop import run_agentic_context_loop
@@ -451,8 +452,152 @@ def run_evaluation(
     )
 
 
+async def _run_evaluator_eval_async(deterministic_only: bool = False) -> dict:
+    eval_path = Path(__file__).resolve().parent / "evaluator_cases.json"
+    cases = json.loads(eval_path.read_text(encoding="utf-8"))
+
+    if not deterministic_only and not settings.groq_api_key:
+        print("Warning: GROQ_API_KEY not set; falling back to --deterministic-only mode.")
+        deterministic_only = True
+
+    flawed_total = 0
+    flawed_caught = 0
+    clean_total = 0
+    false_positives = 0
+    latencies: list[float] = []
+    per_category: dict[str, dict[str, int]] = defaultdict(lambda: {"total": 0, "correct": 0})
+    details: list[dict[str, Any]] = []
+
+    for case in cases:
+        t0 = time.perf_counter()
+        mode = case["mode"]
+        expected_pass = bool(case["expected_pass"])
+        cat = str(case.get("category", "general"))
+        kb_chunks = case.get("kb_chunks") or []
+        retrieved_ids = {str(c.get("kb_id", "")).upper() for c in kb_chunks if c.get("kb_id")}
+        hist = case.get("historical_tickets") or []
+
+        if deterministic_only:
+            det_issues, det_flags = run_deterministic_checks(
+                mode=mode,
+                title=case["title"],
+                description=case["description"],
+                checklist_steps=case.get("checklist_steps", ""),
+                requester_draft=case.get("requester_draft", ""),
+                cited_ids=case.get("cited_ids") or [],
+                retrieved_ids=retrieved_ids,
+                kb_chunks=kb_chunks,
+                historical_tickets=hist,
+                selected_steps=case.get("selected_steps"),
+                unchecked_steps=case.get("unchecked_steps"),
+            )
+            predicted_pass = not any(i.severity == "critical" for i in det_issues)
+            ms = round((time.perf_counter() - t0) * 1000, 2)
+            flags_out = det_flags
+            status_out = "passed" if predicted_pass else "failed_escalated"
+        elif mode == "resolution":
+            res = await evaluate_and_optimize_resolution(
+                title=case["title"],
+                description=case["description"],
+                resolution_summary=case.get("checklist_steps", ""),
+                requester_message=case.get("requester_draft", ""),
+                selected_steps=case.get("selected_steps") or [],
+                unchecked_steps=case.get("unchecked_steps") or [],
+                api_key=settings.groq_api_key,
+                evaluator_model=settings.llm_model_evaluator,
+                optimizer_model=settings.llm_model_optimizer,
+                evaluator_temp=settings.llm_temp_evaluator,
+                min_score=settings.evaluator_min_score,
+                max_revisions=0,
+                budget_sec=settings.evaluator_budget_sec,
+                enabled=True,
+                run_optimizer=False,
+            )
+            predicted_pass = bool(res.evaluator_passed)
+            ms = res.evaluator_latency_ms
+            flags_out = res.verdict.deterministic_flags
+            status_out = res.verdict.status
+        else:
+            res = await evaluate_and_optimize_analysis(
+                title=case["title"],
+                description=case["description"],
+                checklist_steps=case.get("checklist_steps", ""),
+                requester_draft=case.get("requester_draft", ""),
+                cited_ids=case.get("cited_ids") or [],
+                kb_chunks=kb_chunks,
+                retrieved_ids=retrieved_ids,
+                historical_tickets=hist,
+                api_key=settings.groq_api_key,
+                evaluator_model=settings.llm_model_evaluator,
+                optimizer_model=settings.llm_model_optimizer,
+                evaluator_temp=settings.llm_temp_evaluator,
+                min_score=settings.evaluator_min_score,
+                max_revisions=0,
+                budget_sec=settings.evaluator_budget_sec,
+                enabled=True,
+                run_optimizer=False,
+            )
+            predicted_pass = bool(res.evaluator_passed)
+            ms = res.evaluator_latency_ms
+            flags_out = res.verdict.deterministic_flags
+            status_out = res.verdict.status
+
+        latencies.append(ms)
+        per_category[cat]["total"] += 1
+        if predicted_pass == expected_pass:
+            per_category[cat]["correct"] += 1
+
+        if expected_pass:
+            clean_total += 1
+            if not predicted_pass:
+                false_positives += 1
+        else:
+            flawed_total += 1
+            if not predicted_pass:
+                flawed_caught += 1
+
+        details.append(
+            {
+                "id": case["id"],
+                "category": cat,
+                "mode": mode,
+                "expected_pass": expected_pass,
+                "predicted_pass": predicted_pass,
+                "status": status_out,
+                "deterministic_flags": flags_out,
+                "latency_ms": ms,
+            }
+        )
+
+    catch_rate = round(flawed_caught / flawed_total * 100.0, 2) if flawed_total else 0.0
+    fp_rate = round(false_positives / clean_total * 100.0, 2) if clean_total else 0.0
+    avg_ms = round(sum(latencies) / len(latencies), 2) if latencies else 0.0
+
+    summary = {
+        "mode": "evaluator-deterministic-only" if deterministic_only else "evaluator-full",
+        "total_cases": len(cases),
+        "clean_cases": clean_total,
+        "flawed_cases": flawed_total,
+        "evaluator_catch_rate_pct": catch_rate,
+        "false_positive_rate_pct": fp_rate,
+        "evaluator_avg_ms": avg_ms,
+        "per_category_accuracy": {
+            k: f"{v['correct']}/{v['total']}" for k, v in sorted(per_category.items())
+        },
+    }
+    report = {"summary": summary, "cases": details}
+    report_path = Path(__file__).resolve().parent / "last_evaluator_report.json"
+    report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+    print("\n=== IntelliDesk Evaluator Self-Critique Benchmark ===")
+    for k, v in summary.items():
+        print(f"  {k:<32}: {v}")
+    print(f"  {'report_saved_to':<32}: {report_path}\n")
+    return report
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run IntelliDesk RAG/LLM guardrail, routing & agent evaluation.")
+    parser = argparse.ArgumentParser(description="Run IntelliDesk RAG/LLM guardrail, routing, agent & evaluator evaluation.")
     parser.add_argument(
         "--retrieval-only",
         action="store_true",
@@ -474,7 +619,20 @@ def main() -> None:
         default=None,
         help="Optional live backend base URL for --agent-eval (e.g. http://localhost:5243).",
     )
+    parser.add_argument(
+        "--evaluator-eval",
+        action="store_true",
+        help="Evaluate the Phase 3 Evaluator-Optimizer against evaluator_cases.json.",
+    )
+    parser.add_argument(
+        "--deterministic-only",
+        action="store_true",
+        help="Sub-flag for --evaluator-eval to run zero-LLM deterministic checks offline.",
+    )
     args = parser.parse_args()
+    if args.evaluator_eval:
+        asyncio.run(_run_evaluator_eval_async(deterministic_only=args.deterministic_only))
+        return
     run_evaluation(
         retrieval_only=args.retrieval_only,
         route_eval=args.route_eval,

@@ -8,6 +8,11 @@ from datetime import datetime, timezone
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 
 from app.agent.backend_client import BackendToolClient
+from app.agent.evaluator import (
+    HARD_MAX_REVISIONS,
+    evaluate_and_optimize_analysis,
+    evaluate_and_optimize_resolution,
+)
 from app.agent.flows import get_route_config
 from app.agent.preflight import run_preflight
 from app.agent.react_loop import run_agentic_context_loop
@@ -19,7 +24,11 @@ from app.schemas import (
     AgentPreviewResponse,
     AnalyseTicketRequest,
     AnalyseTicketResponse,
+    CitedArticle,
     DuplicateTicketHint,
+    EvaluateDraftRequest,
+    EvaluateDraftResponse,
+    EvaluatorVerdict,
     FeedbackRequest,
     FeedbackResponse,
     GenerateResolutionRequest,
@@ -87,6 +96,9 @@ def health_check() -> HealthResponse:
         routing_enabled=settings.routing_enabled,
         agent_tools_enabled=settings.agent_tools_enabled,
         agent_max_steps=min(max(1, settings.agent_max_steps), 4),
+        evaluator_enabled=settings.evaluator_enabled,
+        evaluator_on_resolution=settings.evaluator_on_resolution,
+        evaluator_max_revisions=min(max(0, settings.evaluator_max_revisions), HARD_MAX_REVISIONS),
     )
 
 
@@ -284,6 +296,9 @@ async def analyse_ticket(request: AnalyseTicketRequest) -> AnalyseTicketResponse
             default_category=route_config.default_category,
             default_department=route_config.recommended_queue,
         )
+        resp.evaluator_verdict = EvaluatorVerdict(status="skipped", revision_summary="out_of_scope_abstain")
+        resp.evaluator_passed = None
+        resp.manual_review_required = True
         trace_steps.append(
             TraceStep(
                 step="diagnosis_generation",
@@ -315,6 +330,65 @@ async def analyse_ticket(request: AnalyseTicketRequest) -> AnalyseTicketResponse
             )
         except RuntimeError as exc:
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+
+        if resp.abstention_triggered:
+            resp.evaluator_verdict = EvaluatorVerdict(status="skipped", revision_summary="similarity_abstention")
+            resp.evaluator_passed = None
+            resp.manual_review_required = True
+        else:
+            eval_res = await evaluate_and_optimize_analysis(
+                title=request.title,
+                description=request.description,
+                checklist_steps=resp.analyst_troubleshooting_steps,
+                requester_draft=resp.requester_reply_draft,
+                cited_ids=[c.kb_id for c in resp.cited_articles],
+                kb_chunks=agent_ctx.retrieved_articles,
+                retrieved_ids=agent_ctx.retrieved_ids,
+                historical_tickets=agent_ctx.similar_resolved_tickets,
+                route_config=route_config,
+                api_key=settings.groq_api_key,
+                evaluator_model=settings.llm_model_evaluator,
+                optimizer_model=settings.llm_model_optimizer,
+                evaluator_temp=settings.llm_temp_evaluator,
+                min_score=settings.evaluator_min_score,
+                max_revisions=settings.evaluator_max_revisions,
+                budget_sec=settings.evaluator_budget_sec,
+                enabled=settings.evaluator_enabled,
+            )
+            resp.analyst_troubleshooting_steps = eval_res.checklist_steps
+            resp.requester_reply_draft = eval_res.requester_draft
+            resp.suggested_draft = eval_res.requester_draft
+            resp.evaluator_verdict = eval_res.verdict
+            resp.evaluator_passed = eval_res.evaluator_passed
+            resp.revision_count = eval_res.revision_count
+            resp.manual_review_required = eval_res.manual_review_required
+            resp.evaluator_latency_ms = eval_res.evaluator_latency_ms
+            trace_steps.extend(eval_res.trace_steps)
+
+            if eval_res.revision_count > 0:
+                by_kb = {
+                    str(a.get("kb_id") or f"KB-{int(a['article_id']):03d}").upper(): a
+                    for a in agent_ctx.retrieved_articles
+                }
+                resp.cited_articles = [
+                    CitedArticle(
+                        kb_id=by_kb[kb_id]["kb_id"],
+                        article_id=int(by_kb[kb_id]["article_id"]),
+                        title=str(by_kb[kb_id]["title"]),
+                        section=str(by_kb[kb_id]["section"]),
+                        excerpt=str(by_kb[kb_id]["excerpt"]),
+                    )
+                    for kb_id in eval_res.cited_ids
+                    if kb_id in by_kb
+                ]
+
+            if eval_res.evaluator_passed is False:
+                resp.confidence = round(min(resp.confidence, settings.evaluator_confidence_cap), 2)
+                resp.confidence_band = llm_service.compute_confidence_band(
+                    resp.confidence,
+                    resp.max_similarity,
+                    len(resp.cited_articles),
+                )  # type: ignore[assignment]
 
     resp.route_selected = decision.route_selected
     resp.route_confidence = decision.route_confidence
@@ -386,18 +460,132 @@ def log_feedback(request: FeedbackRequest) -> FeedbackResponse:
 
 
 @app.post(
+    "/api/ai/evaluate-draft",
+    response_model=EvaluateDraftResponse,
+    dependencies=[Depends(verify_internal_api_key)],
+)
+async def evaluate_draft(request: EvaluateDraftRequest) -> EvaluateDraftResponse:
+    if request.mode == "resolution":
+        res = await evaluate_and_optimize_resolution(
+            title=request.title,
+            description=request.description,
+            resolution_summary=request.checklist_steps,
+            requester_message=request.requester_draft,
+            selected_steps=request.selected_steps,
+            unchecked_steps=request.unchecked_steps,
+            api_key=settings.groq_api_key,
+            evaluator_model=settings.llm_model_evaluator,
+            optimizer_model=settings.llm_model_optimizer,
+            evaluator_temp=settings.llm_temp_evaluator,
+            min_score=settings.evaluator_min_score,
+            max_revisions=settings.evaluator_max_revisions,
+            budget_sec=settings.evaluator_budget_sec,
+            enabled=settings.evaluator_enabled,
+            run_optimizer=request.run_optimizer,
+        )
+        return EvaluateDraftResponse(
+            evaluator_verdict=res.verdict,
+            evaluator_passed=res.evaluator_passed,
+            revision_count=res.revision_count,
+            manual_review_required=res.manual_review_required,
+            evaluator_latency_ms=res.evaluator_latency_ms,
+            final_resolution_summary=res.resolution_summary,
+            final_requester_draft=res.requester_message,
+            trace_steps=res.trace_steps,
+        )
+
+    retrieved_ids = {
+        str(c.get("kb_id") or f"KB-{int(c.get('article_id', 0)):03d}").upper()
+        for c in request.kb_chunks
+        if c.get("kb_id") or c.get("article_id")
+    }
+    res = await evaluate_and_optimize_analysis(
+        title=request.title,
+        description=request.description,
+        checklist_steps=request.checklist_steps,
+        requester_draft=request.requester_draft,
+        cited_ids=request.cited_ids,
+        kb_chunks=request.kb_chunks,
+        retrieved_ids=retrieved_ids,
+        historical_tickets=request.historical_tickets,
+        api_key=settings.groq_api_key,
+        evaluator_model=settings.llm_model_evaluator,
+        optimizer_model=settings.llm_model_optimizer,
+        evaluator_temp=settings.llm_temp_evaluator,
+        min_score=settings.evaluator_min_score,
+        max_revisions=settings.evaluator_max_revisions,
+        budget_sec=settings.evaluator_budget_sec,
+        enabled=settings.evaluator_enabled,
+        run_optimizer=request.run_optimizer,
+    )
+    return EvaluateDraftResponse(
+        evaluator_verdict=res.verdict,
+        evaluator_passed=res.evaluator_passed,
+        revision_count=res.revision_count,
+        manual_review_required=res.manual_review_required,
+        evaluator_latency_ms=res.evaluator_latency_ms,
+        final_checklist_steps=res.checklist_steps,
+        final_requester_draft=res.requester_draft,
+        final_cited_ids=res.cited_ids,
+        trace_steps=res.trace_steps,
+    )
+
+
+@app.post(
     "/api/ai/generate-resolution",
     response_model=GenerateResolutionResponse,
     dependencies=[Depends(verify_internal_api_key)],
 )
-def generate_resolution(request: GenerateResolutionRequest) -> GenerateResolutionResponse:
+async def generate_resolution(request: GenerateResolutionRequest) -> GenerateResolutionResponse:
     try:
-        return llm_service.generate_resolution(
-            ticket_title=request.ticket_title,
-            ticket_description=request.ticket_description,
-            requester_name=request.requester_name,
-            selected_steps=request.selected_steps,
-            action_type=request.action_type,
+        resp = await asyncio.to_thread(
+            llm_service.generate_resolution,
+            request.ticket_title,
+            request.ticket_description,
+            request.requester_name,
+            request.selected_steps,
+            request.action_type,
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+
+    cleaned_selected = [s.strip() for s in request.selected_steps if s and s.strip()]
+    if settings.evaluator_enabled and settings.evaluator_on_resolution and cleaned_selected:
+        if request.unchecked_steps:
+            derived_unchecked = [s.strip() for s in request.unchecked_steps if s and s.strip()]
+        elif request.all_checklist_steps:
+            sel_set = {s.lower() for s in cleaned_selected}
+            derived_unchecked = [
+                s.strip() for s in request.all_checklist_steps if s and s.strip() and s.strip().lower() not in sel_set
+            ]
+        else:
+            derived_unchecked = []
+
+        eval_res = await evaluate_and_optimize_resolution(
+            title=request.ticket_title,
+            description=request.ticket_description,
+            resolution_summary=resp.resolution_summary,
+            requester_message=resp.requester_message,
+            selected_steps=cleaned_selected,
+            unchecked_steps=derived_unchecked,
+            api_key=settings.groq_api_key,
+            evaluator_model=settings.llm_model_evaluator,
+            optimizer_model=settings.llm_model_optimizer,
+            evaluator_temp=settings.llm_temp_evaluator,
+            min_score=settings.evaluator_min_score,
+            max_revisions=settings.evaluator_max_revisions,
+            budget_sec=settings.evaluator_budget_sec,
+            enabled=True,
+        )
+        resp.resolution_summary = eval_res.resolution_summary
+        resp.requester_message = eval_res.requester_message
+        resp.evaluator_verdict = eval_res.verdict
+        resp.evaluator_passed = eval_res.evaluator_passed
+        resp.revision_count = eval_res.revision_count
+        resp.manual_review_required = eval_res.manual_review_required
+        resp.evaluator_latency_ms = eval_res.evaluator_latency_ms
+    else:
+        resp.evaluator_verdict = EvaluatorVerdict(status="skipped", revision_summary="resolution_eval_skipped")
+        resp.evaluator_passed = None
+
+    return resp
