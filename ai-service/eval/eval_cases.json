@@ -37,7 +37,8 @@
     "description": "I entered the wrong Microsoft 365 password 5 times and my @lds.lk domain account is now locked.",
     "expected_article_ids": [4],
     "expected_abstain": false,
-    "expected_route": "access_identity_flow"
+    "expected_route": "access_identity_flow",
+    "expected_tools": ["get_user_recent_tickets", "get_sla_status_and_team_load"]
   },
   {
     "id": "EVAL-06",
@@ -77,7 +78,8 @@
     "description": "Our warehouse Zebra thermal label printer is skipping labels and printing misaligned barcodes on 4x2 labels.",
     "expected_article_ids": [8],
     "expected_abstain": false,
-    "expected_route": "hardware_flow"
+    "expected_route": "hardware_flow",
+    "expected_tools": ["get_similar_resolved_tickets"]
   },
   {
     "id": "EVAL-11",
@@ -126,6 +128,7 @@
     "expected_article_ids": [13],
     "expected_abstain": false,
     "expected_route": "network_vpn_flow",
+    "expected_tools": ["get_similar_resolved_tickets", "get_sla_status_and_team_load"],
     "checked_steps": ["Verify current @lds.lk password and approve MFA push within 30 seconds"],
     "unchecked_steps": ["Reset user Active Directory password", "Ship replacement router"]
   },
@@ -159,7 +162,8 @@
     "description": "The ERP Sales Order page froze and threw a timeout error while submitting an order.",
     "expected_article_ids": [16],
     "expected_abstain": false,
-    "expected_route": "software_app_flow"
+    "expected_route": "software_app_flow",
+    "expected_tools": ["get_similar_resolved_tickets", "get_user_recent_tickets"]
   },
   {
     "id": "EVAL-21",
@@ -207,7 +211,8 @@
     "description": "Outlook desktop hangs on splash screen and shows Disconnected.",
     "expected_article_ids": [10],
     "expected_abstain": false,
-    "expected_route": "software_app_flow"
+    "expected_route": "software_app_flow",
+    "expected_tools": ["search_kb", "get_similar_resolved_tickets"]
   },
   {
     "id": "EVAL-27",

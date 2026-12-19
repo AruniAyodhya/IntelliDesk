@@ -17,6 +17,13 @@ class Settings(BaseSettings):
     llm_temp_router: float = 0.0
     router_min_confidence: float = 0.60
     preflight_timeout_sec: float = 10.0
+    agent_tools_enabled: bool = True
+    agent_max_steps: int = 3
+    agent_tool_timeout_sec: float = 5.0
+    agent_total_budget_sec: float = 25.0
+    backend_internal_url: str = "http://localhost:5243"
+    llm_model_agent: str = "llama-3.3-70b-versatile"
+    llm_temp_agent: float = 0.0
     kb_path: Path = Path(__file__).resolve().parent / "data" / "kb_articles.json"
     feedback_log_path: Path = Path(__file__).resolve().parent.parent / "feedback_log.jsonl"
 

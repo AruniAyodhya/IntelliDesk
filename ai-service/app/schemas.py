@@ -1,5 +1,5 @@
-from typing import Literal
-from pydantic import BaseModel, Field
+from typing import Any, Literal
+from pydantic import BaseModel, Field, field_validator
 
 CategoryLiteral = Literal[
     "Hardware & Laptops",
@@ -45,6 +45,48 @@ class TraceStep(BaseModel):
     latency_ms: float = 0.0
 
 
+class ToolCallRecord(BaseModel):
+    step: int
+    tool_name: str
+    args_summary: str
+    status: Literal["ok", "unavailable", "error", "skipped", "duplicate"]
+    result_count: int = 0
+    latency_ms: float = 0.0
+    cached_duplicate: bool = False
+
+
+class SimilarTicketHint(BaseModel):
+    ticketRef: str
+    title: str
+    category: str
+    resolutionSummary: str
+    resolvedAt: str = ""
+    matchScore: float = 0.0
+
+
+class DuplicateTicketHint(BaseModel):
+    ticketRef: str
+    title: str
+    category: str
+    status: str
+    createdAt: str = ""
+    summarySnippet: str = ""
+
+
+class QueueAnalystLoad(BaseModel):
+    analystId: int | str | None = None
+    displayName: str
+    activeTickets: int = 0
+
+
+class QueueSnapshot(BaseModel):
+    category: str
+    openTicketCount: int = 0
+    statusBreakdown: dict[str, int] = Field(default_factory=dict)
+    defaultSlaTier: str = "Unknown"
+    analysts: list[QueueAnalystLoad] = Field(default_factory=list)
+
+
 class RoutingDecision(BaseModel):
     route_selected: RouteName
     route_confidence: float = Field(..., ge=0.0, le=1.0)
@@ -65,6 +107,16 @@ class AnalyseTicketRequest(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
     description: str = Field(..., min_length=1)
     impact: str = Field(default="Medium")
+    ticket_id: str | None = None
+    requester_id: str | None = None
+
+    @field_validator("ticket_id", "requester_id", mode="before")
+    @classmethod
+    def _coerce_optional_id(cls, value: Any) -> str | None:
+        if value is None:
+            return None
+        text = str(value).strip()
+        return text or None
 
 
 class RetrieveGuidanceRequest(BaseModel):
@@ -127,6 +179,12 @@ class AnalyseTicketResponse(BaseModel):
     preflight_ms: float | None = None
     total_latency_ms: float | None = None
     trace_steps: list[TraceStep] = Field(default_factory=list)
+    agent_steps_used: int = 0
+    agent_stop_reason: str | None = None
+    tool_calls: list[ToolCallRecord] = Field(default_factory=list)
+    similar_resolved_tickets: list[SimilarTicketHint] = Field(default_factory=list)
+    possible_duplicate_tickets: list[DuplicateTicketHint] = Field(default_factory=list)
+    queue_snapshot: QueueSnapshot | None = None
 
 
 class RetrieveGuidanceResponse(BaseModel):
@@ -158,6 +216,30 @@ class HealthResponse(BaseModel):
     loaded_chunks: int = 0
     embedding_model: str
     routing_enabled: bool = True
+    agent_tools_enabled: bool = True
+    agent_max_steps: int = 3
+
+
+class AgentPreviewResponse(BaseModel):
+    route_selected: RouteName
+    route_confidence: float = Field(..., ge=0.0, le=1.0)
+    routing_reason: str
+    recommended_queue: str
+    suggested_sla_tier: str
+    injection_flagged: bool = False
+    safety_flags: list[str] = Field(default_factory=list)
+    max_similarity: float = 0.0
+    retrieved_kb_ids: list[str] = Field(default_factory=list)
+    agent_steps_used: int = 0
+    agent_stop_reason: str | None = None
+    tool_calls: list[ToolCallRecord] = Field(default_factory=list)
+    similar_resolved_tickets: list[SimilarTicketHint] = Field(default_factory=list)
+    possible_duplicate_tickets: list[DuplicateTicketHint] = Field(default_factory=list)
+    queue_snapshot: QueueSnapshot | None = None
+    preflight_ms: float = 0.0
+    agent_loop_ms: float = 0.0
+    total_latency_ms: float = 0.0
+    trace_steps: list[TraceStep] = Field(default_factory=list)
 
 
 class RoutePreviewResponse(BaseModel):

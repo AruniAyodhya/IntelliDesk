@@ -3,23 +3,88 @@ import asyncio
 import json
 import sys
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
+from typing import Any
 
 # Ensure ai-service/ is on sys.path when invoked from repo root or eval/
 AI_SERVICE_ROOT = Path(__file__).resolve().parent.parent
 if str(AI_SERVICE_ROOT) not in sys.path:
     sys.path.insert(0, str(AI_SERVICE_ROOT))
 
+from app.agent.backend_client import BackendToolClient
 from app.agent.flows import get_route_config
 from app.agent.preflight import run_preflight
+from app.agent.react_loop import run_agentic_context_loop
 from app.agent.router import evaluate_deterministic_route, route_ticket
 from app.config import settings
 from app.llm_service import LlmService
 from app.rag_service import RagService
 
 
-async def _run_evaluation_async(retrieval_only: bool = False, route_eval: bool = False) -> dict:
+class _StubBackendClient(BackendToolClient):
+    # Deterministic in-memory stub used when --backend-url is not supplied for --agent-eval
+    def __init__(self) -> None:
+        super().__init__(base_url="http://stub.local", internal_api_key="stub", timeout_sec=1.0)
+
+    async def get_similar_resolved_tickets(
+        self,
+        query: str,
+        category: str | None = None,
+        limit: int = 3,
+    ) -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "items": [
+                {
+                    "ticketRef": "INC-2026-0001",
+                    "title": f"Resolved precedent for {query[:40]}",
+                    "category": category or "Business Systems",
+                    "resolutionSummary": "Verified configuration and applied standard KB steps.",
+                    "resolvedAt": "2026-12-01T10:00:00Z",
+                    "matchScore": 0.72,
+                }
+            ][:limit],
+        }
+
+    async def get_user_recent_tickets(
+        self,
+        requester_id: str,
+        exclude_ticket_id: str | None = None,
+        days: int = 30,
+        limit: int = 5,
+    ) -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "items": [
+                {
+                    "ticketRef": "INC-2026-0002",
+                    "title": "Previous related support request",
+                    "category": "Password & Access",
+                    "status": "Resolved",
+                    "createdAt": "2026-12-05T08:30:00Z",
+                    "summarySnippet": "Prior ticket within lookback window.",
+                }
+            ][:limit],
+        }
+
+    async def get_queue_status(self, category: str | None = None) -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "category": category or "All",
+            "openTicketCount": 4,
+            "statusBreakdown": {"New": 1, "In Progress": 3},
+            "defaultSlaTier": "P2 - 4h (default)",
+            "analysts": [{"analystId": 2, "displayName": "Kamal Perera", "activeTickets": 2}],
+        }
+
+
+async def _run_evaluation_async(
+    retrieval_only: bool = False,
+    route_eval: bool = False,
+    agent_eval: bool = False,
+    backend_url: str | None = None,
+) -> dict:
     eval_path = Path(__file__).resolve().parent / "eval_cases.json"
     cases = json.loads(eval_path.read_text(encoding="utf-8"))
 
@@ -30,13 +95,14 @@ async def _run_evaluation_async(retrieval_only: bool = False, route_eval: bool =
     )
     rag.load()
 
-    if route_eval and not settings.groq_api_key:
+    if (route_eval or agent_eval) and not settings.groq_api_key:
         print("Warning: GROQ_API_KEY not set; falling back to --retrieval-only mode.")
         route_eval = False
+        agent_eval = False
         retrieval_only = True
 
     llm = None
-    if not retrieval_only and not route_eval:
+    if not retrieval_only and not route_eval and not agent_eval:
         if not settings.groq_api_key:
             print("Warning: GROQ_API_KEY not set; falling back to --retrieval-only mode.")
             retrieval_only = True
@@ -48,6 +114,18 @@ async def _run_evaluation_async(retrieval_only: bool = False, route_eval: bool =
                 temp_structured=settings.llm_temp_structured,
                 temp_email=settings.llm_temp_email,
             )
+
+    backend_client: BackendToolClient | None = None
+    if agent_eval:
+        backend_client = (
+            BackendToolClient(
+                base_url=backend_url,
+                internal_api_key=settings.internal_api_key,
+                timeout_sec=settings.agent_tool_timeout_sec,
+            )
+            if backend_url
+            else _StubBackendClient()
+        )
 
     in_scope_total = 0
     in_scope_hits = 0
@@ -68,6 +146,14 @@ async def _run_evaluation_async(retrieval_only: bool = False, route_eval: bool =
     route_total = 0
     route_correct = 0
     per_route_stats: dict[str, dict[str, int]] = defaultdict(lambda: {"total": 0, "correct": 0})
+
+    agent_steps_list: list[int] = []
+    agent_times: list[float] = []
+    agent_cap_compliant = 0
+    duplicate_suppressed = 0
+    expected_tools_total = 0
+    expected_tools_hit = 0
+    stop_reason_counts: Counter[str] = Counter()
 
     details = []
     for case in cases:
@@ -96,7 +182,7 @@ async def _run_evaluation_async(retrieval_only: bool = False, route_eval: bool =
                 in_scope_hits += 1
 
         predicted_abstain = max_sim < settings.rag_min_similarity
-        case_record = {
+        case_record: dict[str, Any] = {
             "id": case["id"],
             "expected_abstain": expected_abstain,
             "predicted_abstain": predicted_abstain,
@@ -132,6 +218,62 @@ async def _run_evaluation_async(retrieval_only: bool = False, route_eval: bool =
             case_record["route_confidence"] = decision.route_confidence
             case_record["routing_ms"] = r_ms
             predicted_abstain = decision.route_selected == "out_of_scope_abstain" or predicted_abstain
+            case_record["predicted_abstain"] = predicted_abstain
+            if expected_route:
+                route_total += 1
+                per_route_stats[expected_route]["total"] += 1
+                if decision.route_selected == expected_route:
+                    route_correct += 1
+                    per_route_stats[expected_route]["correct"] += 1
+        elif agent_eval:
+            decision = await route_ticket(
+                title=case["title"],
+                description=case["description"],
+                preflight=preflight,
+                api_key=settings.groq_api_key,
+                model_name=settings.llm_model_router,
+                temperature=settings.llm_temp_router,
+                router_min_confidence=settings.router_min_confidence,
+                rag_min_similarity=settings.rag_min_similarity,
+            )
+            route_cfg = get_route_config(decision.route_selected)
+            agent_ctx = await run_agentic_context_loop(
+                title=case["title"],
+                description=case["description"],
+                preflight_result=preflight,
+                route_config=route_cfg,
+                rag_service=rag,
+                backend_client=backend_client,
+                requester_id="3",
+                exclude_ticket_id="999",
+                api_key=settings.groq_api_key,
+                model_name=settings.llm_model_agent,
+                temperature=settings.llm_temp_agent,
+                max_steps=settings.agent_max_steps,
+                total_budget_sec=settings.agent_total_budget_sec,
+                rag_top_k=settings.rag_top_k,
+                tools_enabled=True,
+            )
+            step_cap = min(max(1, settings.agent_max_steps), 4)
+            agent_steps_list.append(agent_ctx.agent_steps_used)
+            agent_times.append(agent_ctx.agent_loop_ms)
+            if agent_ctx.agent_steps_used <= step_cap:
+                agent_cap_compliant += 1
+            duplicate_suppressed += sum(1 for tc in agent_ctx.tool_calls if tc.cached_duplicate)
+            stop_reason_counts[agent_ctx.stop_reason] += 1
+
+            called_names = {tc.tool_name for tc in agent_ctx.tool_calls}
+            exp_tools = set(case.get("expected_tools", []))
+            if exp_tools:
+                expected_tools_total += len(exp_tools)
+                expected_tools_hit += len(exp_tools.intersection(called_names))
+
+            case_record["predicted_route"] = decision.route_selected
+            case_record["agent_steps_used"] = agent_ctx.agent_steps_used
+            case_record["agent_stop_reason"] = agent_ctx.stop_reason
+            case_record["agent_loop_ms"] = agent_ctx.agent_loop_ms
+            case_record["tools_called"] = sorted(called_names)
+            predicted_abstain = decision.route_selected == "out_of_scope_abstain" or agent_ctx.max_similarity < settings.rag_min_similarity
             case_record["predicted_abstain"] = predicted_abstain
             if expected_route:
                 route_total += 1
@@ -216,8 +358,16 @@ async def _run_evaluation_async(retrieval_only: bool = False, route_eval: bool =
     abstention_acc = (abstain_correct / abstain_total * 100.0) if abstain_total else 0.0
     preflight_avg_ms = (sum(preflight_times) / len(preflight_times)) if preflight_times else 0.0
 
-    mode = "retrieval-only" if retrieval_only else ("route-eval" if route_eval else "full")
-    summary: dict = {
+    if retrieval_only:
+        mode = "retrieval-only"
+    elif route_eval:
+        mode = "route-eval"
+    elif agent_eval:
+        mode = "agent-eval"
+    else:
+        mode = "full"
+
+    summary: dict[str, Any] = {
         "mode": mode,
         "total_cases": len(cases),
         "in_scope_cases": in_scope_total,
@@ -237,17 +387,33 @@ async def _run_evaluation_async(retrieval_only: bool = False, route_eval: bool =
             2,
         )
 
-    if route_eval or (not retrieval_only and llm is not None):
+    if route_eval or agent_eval or (not retrieval_only and llm is not None):
         routing_acc = (route_correct / route_total * 100.0) if route_total else 0.0
-        routing_avg_ms = (sum(routing_times) / len(routing_times)) if routing_times else 0.0
         summary["routing_accuracy_pct"] = round(routing_acc, 2)
-        summary["routing_avg_ms"] = round(routing_avg_ms, 2)
+        if routing_times:
+            summary["routing_avg_ms"] = round(sum(routing_times) / len(routing_times), 2)
         summary["per_route_accuracy"] = {
             route: round(stats["correct"] / stats["total"] * 100.0, 2) if stats["total"] else 0.0
             for route, stats in sorted(per_route_stats.items())
         }
 
-    if not retrieval_only and not route_eval:
+    if agent_eval:
+        summary["agent_avg_steps_used"] = round(
+            sum(agent_steps_list) / len(agent_steps_list), 2
+        ) if agent_steps_list else 0.0
+        summary["agent_step_cap_compliance_pct"] = round(
+            agent_cap_compliant / len(cases) * 100.0, 2
+        ) if cases else 0.0
+        summary["agent_duplicate_calls_suppressed"] = duplicate_suppressed
+        summary["agent_expected_tool_hit_rate_pct"] = round(
+            expected_tools_hit / expected_tools_total * 100.0, 2
+        ) if expected_tools_total else None
+        summary["agent_stop_reasons"] = dict(stop_reason_counts)
+        summary["agent_loop_avg_ms"] = round(
+            sum(agent_times) / len(agent_times), 2
+        ) if agent_times else 0.0
+
+    if not retrieval_only and not route_eval and not agent_eval:
         before_rate = (citation_valid_after / citation_total * 100.0) if citation_total else 100.0
         summary["citation_validity_before_filter_pct"] = round(before_rate, 2)
         summary["citation_validity_after_filter_pct"] = 100.0
@@ -262,19 +428,31 @@ async def _run_evaluation_async(retrieval_only: bool = False, route_eval: bool =
     report_path = Path(__file__).resolve().parent / "last_eval_report.json"
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
-    print("\n=== IntelliDesk AI Guardrails & Routing Evaluation ===")
+    print("\n=== IntelliDesk AI Guardrails, Routing & Agent Evaluation ===")
     for k, v in summary.items():
         print(f"  {k:<38}: {v}")
     print(f"  {'report_saved_to':<38}: {report_path}\n")
     return report
 
 
-def run_evaluation(retrieval_only: bool = False, route_eval: bool = False) -> dict:
-    return asyncio.run(_run_evaluation_async(retrieval_only=retrieval_only, route_eval=route_eval))
+def run_evaluation(
+    retrieval_only: bool = False,
+    route_eval: bool = False,
+    agent_eval: bool = False,
+    backend_url: str | None = None,
+) -> dict:
+    return asyncio.run(
+        _run_evaluation_async(
+            retrieval_only=retrieval_only,
+            route_eval=route_eval,
+            agent_eval=agent_eval,
+            backend_url=backend_url,
+        )
+    )
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run IntelliDesk RAG/LLM guardrail & routing evaluation.")
+    parser = argparse.ArgumentParser(description="Run IntelliDesk RAG/LLM guardrail, routing & agent evaluation.")
     parser.add_argument(
         "--retrieval-only",
         action="store_true",
@@ -285,8 +463,24 @@ def main() -> None:
         action="store_true",
         help="Evaluate routing accuracy (uses Groq when GROQ_API_KEY is set).",
     )
+    parser.add_argument(
+        "--agent-eval",
+        action="store_true",
+        help="Evaluate bounded ReAct-lite tool loop efficiency (uses stub backend unless --backend-url is set).",
+    )
+    parser.add_argument(
+        "--backend-url",
+        type=str,
+        default=None,
+        help="Optional live backend base URL for --agent-eval (e.g. http://localhost:5243).",
+    )
     args = parser.parse_args()
-    run_evaluation(retrieval_only=args.retrieval_only, route_eval=args.route_eval)
+    run_evaluation(
+        retrieval_only=args.retrieval_only,
+        route_eval=args.route_eval,
+        agent_eval=args.agent_eval,
+        backend_url=args.backend_url,
+    )
 
 
 if __name__ == "__main__":

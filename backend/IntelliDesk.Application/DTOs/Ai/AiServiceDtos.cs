@@ -12,6 +12,12 @@ public class AiAnalyseTicketRequest
 
     [JsonPropertyName("impact")]
     public string Impact { get; set; } = "Medium";
+
+    [JsonPropertyName("ticket_id")]
+    public string? TicketId { get; set; }
+
+    [JsonPropertyName("requester_id")]
+    public string? RequesterId { get; set; }
 }
 
 public class AiAnalyseTicketResponse

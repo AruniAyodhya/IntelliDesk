@@ -22,12 +22,14 @@ public class AiServiceClient : IAiServiceClient
     {
         try
         {
-            // Only send permitted non-PII fields: title, description, impact
+            // Only send permitted non-PII fields plus optional trusted IDs for internal tools
             var payload = new AiAnalyseTicketRequest
             {
                 Title = request.Title,
                 Description = request.Description,
-                Impact = request.Impact
+                Impact = request.Impact,
+                TicketId = request.TicketId,
+                RequesterId = request.RequesterId
             };
 
             using var response = await _httpClient.PostAsJsonAsync(

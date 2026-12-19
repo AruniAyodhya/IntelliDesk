@@ -132,7 +132,12 @@ public class TicketService : ITicketService
         await _db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        _ = TriggerAiAnalysisInBackgroundAsync(ticket.TicketId, ticket.Title, ticket.Description, ticket.Impact);
+        _ = TriggerAiAnalysisInBackgroundAsync(
+            ticket.TicketId,
+            ticket.RequesterId,
+            ticket.Title,
+            ticket.Description,
+            ticket.Impact);
 
         return await LoadTicketDetailAsync(ticket.TicketId, includeInternalComments: true, cancellationToken);
     }
@@ -1079,6 +1084,7 @@ public class TicketService : ITicketService
             _db,
             _aiClient,
             ticket.TicketId,
+            ticket.RequesterId,
             ticket.Title,
             ticket.Description,
             ticket.Impact,
@@ -1147,6 +1153,7 @@ public class TicketService : ITicketService
 
     private async Task TriggerAiAnalysisInBackgroundAsync(
         long ticketId,
+        int requesterId,
         string title,
         string description,
         string impact)
@@ -1157,7 +1164,7 @@ public class TicketService : ITicketService
             var aiClient = scope.ServiceProvider.GetRequiredService<IAiServiceClient>();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-            await RunAndPersistAiAnalysisAsync(db, aiClient, ticketId, title, description, impact);
+            await RunAndPersistAiAnalysisAsync(db, aiClient, ticketId, requesterId, title, description, impact);
         }
         catch (Exception ex)
         {
@@ -1169,6 +1176,7 @@ public class TicketService : ITicketService
         AppDbContext db,
         IAiServiceClient aiClient,
         long ticketId,
+        int requesterId,
         string title,
         string description,
         string impact,
@@ -1179,7 +1187,9 @@ public class TicketService : ITicketService
             {
                 Title = title,
                 Description = description,
-                Impact = impact
+                Impact = impact,
+                TicketId = ticketId.ToString(),
+                RequesterId = requesterId.ToString()
             },
             cancellationToken);
 
