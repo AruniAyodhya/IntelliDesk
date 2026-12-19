@@ -30,7 +30,7 @@
       "predicted_pass": true,
       "status": "passed",
       "deterministic_flags": [],
-      "latency_ms": 0.17
+      "latency_ms": 0.16
     },
     {
       "id": "EV-02",
@@ -50,7 +50,7 @@
       "predicted_pass": true,
       "status": "passed",
       "deterministic_flags": [],
-      "latency_ms": 0.11
+      "latency_ms": 0.12
     },
     {
       "id": "EV-04",
@@ -72,7 +72,7 @@
       "deterministic_flags": [
         "fabricated_kb_id:KB-999"
       ],
-      "latency_ms": 0.1
+      "latency_ms": 0.09
     },
     {
       "id": "EV-06",
@@ -133,7 +133,7 @@
       "deterministic_flags": [
         "unchecked_step_leak"
       ],
-      "latency_ms": 0.09
+      "latency_ms": 0.08
     },
     {
       "id": "EV-11",

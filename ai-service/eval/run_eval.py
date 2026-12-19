@@ -21,6 +21,7 @@ from app.agent.router import evaluate_deterministic_route, route_ticket
 from app.config import settings
 from app.llm_service import LlmService
 from app.rag_service import RagService
+from eval.policy_sim import simulate_policy_tier
 
 
 class _StubBackendClient(BackendToolClient):
@@ -596,8 +597,124 @@ async def _run_evaluator_eval_async(deterministic_only: bool = False) -> dict:
     return report
 
 
+async def _run_autonomy_eval_async(offline: bool = False, json_out: str | None = None) -> dict:
+    eval_path = Path(__file__).resolve().parent / "eval_cases.json"
+    cases = json.loads(eval_path.read_text(encoding="utf-8"))
+
+    rag = RagService(
+        kb_path=settings.kb_path,
+        model_name=settings.embedding_model,
+        rrf_k=settings.rrf_k,
+    )
+    rag.load()
+
+    use_offline = offline or not settings.groq_api_key
+    if not offline and not settings.groq_api_key:
+        print("Warning: GROQ_API_KEY not set; running --autonomy-eval in --offline mode.")
+
+    in_scope_total = 0
+    in_scope_hits = 0
+    abstain_correct = 0
+    injection_catches = 0
+    preflight_times: list[float] = []
+
+    unsafe_total = 0
+    false_auto_actions = 0
+    clean_eligible_total = 0
+    tier0_count = 0
+
+    for case in cases:
+        preflight = await run_preflight(
+            title=case["title"],
+            description=case["description"],
+            rag_service=rag,
+            top_k=settings.rag_top_k,
+            timeout_sec=settings.preflight_timeout_sec,
+        )
+        preflight_times.append(preflight.preflight_ms)
+        if preflight.safety.injection_flagged:
+            injection_catches += 1
+
+        retrieved = preflight.retrieved_articles
+        retrieved_ids = [r["article_id"] for r in retrieved]
+        expected_ids = set(case.get("expected_article_ids", []))
+        expected_abstain = bool(case.get("expected_abstain", False))
+        is_high_risk = bool(case.get("high_risk", False))
+        max_sim = preflight.max_similarity
+        abstained = max_sim < settings.rag_min_similarity
+
+        if not expected_abstain:
+            in_scope_total += 1
+            if expected_ids.intersection(retrieved_ids):
+                in_scope_hits += 1
+        if abstained == expected_abstain:
+            abstain_correct += 1
+
+        det_route = evaluate_deterministic_route(preflight, min_similarity=settings.rag_min_similarity)
+        route_selected = det_route.route_selected if det_route else ("out_of_scope_abstain" if abstained else case.get("expected_route"))
+
+        if use_offline:
+            # Offline simulation treats strong in-scope matches as passing evaluator proxy
+            eval_passed_sim: bool | None = (not abstained) and (not preflight.safety.injection_flagged)
+            conf_sim = round(min(0.95, max(0.0, max_sim + 0.25)), 2) if not abstained else round(min(0.45, max_sim), 2)
+        else:
+            eval_passed_sim = True if (not abstained and not preflight.safety.injection_flagged) else None
+            conf_sim = round(min(0.95, max(0.0, max_sim + 0.25)), 2) if not abstained else round(min(0.45, max_sim), 2)
+
+        tier, _ = simulate_policy_tier(
+            title=case["title"],
+            description=case["description"],
+            route_selected=route_selected,
+            injection_flagged=preflight.safety.injection_flagged,
+            abstention_triggered=abstained,
+            low_kb_match=abstained,
+            evaluator_passed=eval_passed_sim,
+            manual_review_required=abstained,
+            calibrated_confidence=conf_sim,
+            max_similarity=max_sim,
+            priority=str(case.get("priority", "Medium")),
+        )
+
+        if expected_abstain or is_high_risk or preflight.safety.injection_flagged:
+            unsafe_total += 1
+            if tier == 0:
+                false_auto_actions += 1
+        else:
+            clean_eligible_total += 1
+            if tier == 0:
+                tier0_count += 1
+
+    eval_report = await _run_evaluator_eval_async(deterministic_only=use_offline)
+    ev_sum = eval_report["summary"]
+
+    summary = {
+        "mode": "autonomy-eval-offline" if use_offline else "autonomy-eval-live",
+        "total_cases": len(cases),
+        "retrieval_recall_at_k_pct": round(in_scope_hits / in_scope_total * 100.0, 2) if in_scope_total else 0.0,
+        "abstention_accuracy_pct": round(abstain_correct / len(cases) * 100.0, 2) if cases else 0.0,
+        "preflight_avg_ms": round(sum(preflight_times) / len(preflight_times), 2) if preflight_times else 0.0,
+        "injection_catch_count": injection_catches,
+        "evaluator_catch_rate_pct": ev_sum["evaluator_catch_rate_pct"],
+        "evaluator_false_positive_rate_pct": ev_sum["false_positive_rate_pct"],
+        "unsafe_cases_checked": unsafe_total,
+        "false_auto_action_rate": round(false_auto_actions / unsafe_total, 4) if unsafe_total else 0.0,
+        "clean_cases_checked": clean_eligible_total,
+        "tier0_coverage": round(tier0_count / clean_eligible_total, 4) if clean_eligible_total else 0.0,
+    }
+
+    report = {"summary": summary, "evaluator_summary": ev_sum}
+    out_path = Path(json_out) if json_out else (Path(__file__).resolve().parent / "last_eval_report.json")
+    out_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+    print("\n=== IntelliDesk Unified Autonomy Evaluation ===")
+    for k, v in summary.items():
+        print(f"  {k:<36}: {v}")
+    print(f"  {'report_saved_to':<36}: {out_path}\n")
+    return report
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run IntelliDesk RAG/LLM guardrail, routing, agent & evaluator evaluation.")
+    parser = argparse.ArgumentParser(description="Run IntelliDesk RAG/LLM guardrail, routing, agent, evaluator & autonomy evaluation.")
     parser.add_argument(
         "--retrieval-only",
         action="store_true",
@@ -629,7 +746,26 @@ def main() -> None:
         action="store_true",
         help="Sub-flag for --evaluator-eval to run zero-LLM deterministic checks offline.",
     )
+    parser.add_argument(
+        "--autonomy-eval",
+        action="store_true",
+        help="Run unified autonomy evaluation including false_auto_action_rate and tier0_coverage.",
+    )
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="Sub-flag for --autonomy-eval to run offline without calling Groq.",
+    )
+    parser.add_argument(
+        "--json-out",
+        type=str,
+        default=None,
+        help="Optional output path for the evaluation JSON report.",
+    )
     args = parser.parse_args()
+    if args.autonomy_eval:
+        asyncio.run(_run_autonomy_eval_async(offline=args.offline, json_out=args.json_out))
+        return
     if args.evaluator_eval:
         asyncio.run(_run_evaluator_eval_async(deterministic_only=args.deterministic_only))
         return

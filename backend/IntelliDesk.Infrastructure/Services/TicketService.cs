@@ -1366,7 +1366,7 @@ public class TicketService : ITicketService
             var runId = Guid.NewGuid().ToString("N");
             await using var policyScope = _scopeFactory.CreateAsyncScope();
             var policyService = policyScope.ServiceProvider.GetRequiredService<IAutonomyPolicyService>();
-            await policyService.EvaluateAndApplyAsync(ticketId, result, runId, cancellationToken);
+            await policyService.EvaluateAndApplyAsync(ticketId, result, runId, analysis.AnalysisId, cancellationToken);
         }
         catch (Exception ex)
         {

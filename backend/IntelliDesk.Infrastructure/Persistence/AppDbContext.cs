@@ -23,6 +23,7 @@ public class AppDbContext : DbContext
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<AgentSettings> AgentSettings => Set<AgentSettings>();
     public DbSet<AgentActionProposal> AgentActionProposals => Set<AgentActionProposal>();
+    public DbSet<AgentRun> AgentRuns => Set<AgentRun>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -235,6 +236,39 @@ public class AppDbContext : DbContext
             e.Property(x => x.MaxSimilarity).HasPrecision(5, 4);
             e.HasOne(x => x.Ticket).WithMany().HasForeignKey(x => x.TicketId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.DecidedByUser).WithMany().HasForeignKey(x => x.DecidedByUserId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => new { x.TicketId, x.CreatedAt });
+            e.HasIndex(x => x.RunId);
+        });
+
+        // 17. AGENT_RUNS (no strict FK from AGENT_ACTION_PROPOSALS.RunId so legacy rows remain valid)
+        modelBuilder.Entity<AgentRun>(e =>
+        {
+            e.ToTable("AGENT_RUNS");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.RunId).HasMaxLength(64).IsRequired();
+            e.HasIndex(x => x.RunId).IsUnique();
+            e.Property(x => x.AutonomyMode).HasMaxLength(30).IsRequired();
+            e.Property(x => x.RouteSelected).HasMaxLength(50);
+            e.Property(x => x.RouteConfidence).HasPrecision(5, 4);
+            e.Property(x => x.RecommendedQueue).HasMaxLength(100);
+            e.Property(x => x.SuggestedSlaTier).HasMaxLength(50);
+            e.Property(x => x.StopReason).HasMaxLength(50);
+            e.Property(x => x.EvaluatorStatus).HasMaxLength(30);
+            e.Property(x => x.EvaluatorScore).HasPrecision(5, 4);
+            e.Property(x => x.MaxSimilarity).HasPrecision(5, 4);
+            e.Property(x => x.CalibratedConfidence).HasPrecision(5, 4);
+            e.Property(x => x.PreflightMs).HasPrecision(10, 2);
+            e.Property(x => x.AgentLoopMs).HasPrecision(10, 2);
+            e.Property(x => x.EvaluatorLatencyMs).HasPrecision(10, 2);
+            e.Property(x => x.TotalLatencyMs).HasPrecision(10, 2);
+            e.Property(x => x.Outcome).HasMaxLength(40).IsRequired();
+            e.Property(x => x.SafetyFlagsJson).HasColumnType("NCLOB");
+            e.Property(x => x.TraceStepsJson).HasColumnType("NCLOB");
+            e.Property(x => x.ToolCallsJson).HasColumnType("NCLOB");
+            e.Property(x => x.EvaluatorVerdictJson).HasColumnType("NCLOB");
+            e.Property(x => x.AutoActionsTakenJson).HasColumnType("NCLOB");
+            e.HasOne(x => x.Ticket).WithMany().HasForeignKey(x => x.TicketId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.AiAnalysis).WithMany().HasForeignKey(x => x.AiAnalysisId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(x => new { x.TicketId, x.CreatedAt });
         });
     }

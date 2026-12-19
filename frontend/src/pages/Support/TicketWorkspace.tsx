@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import axios from "axios";
 import { AutonomyActionsSection } from "../../components/Support/AutonomyActionsSection";
+import { AgentTraceViewer } from "../../components/Support/AgentTraceViewer";
 import apiClient from "../../api/apiClient";
 import { PriorityBadge, StatusBadge } from "../../components/Common/Badges";
 import { useAuth } from "../../context/AuthContext";
@@ -904,11 +905,17 @@ export const TicketWorkspace: React.FC = () => {
             </div>
 
             {ticket && (
-              <AutonomyActionsSection
-                ticketId={ticket.ticketId}
-                refreshSignal={ticket.latestAiAnalysis?.analysisId ?? 0}
-                onActionApplied={fetchWorkspaceData}
-              />
+              <>
+                <AutonomyActionsSection
+                  ticketId={ticket.ticketId}
+                  refreshSignal={ticket.latestAiAnalysis?.analysisId ?? 0}
+                  onActionApplied={fetchWorkspaceData}
+                />
+                <AgentTraceViewer
+                  ticketId={ticket.ticketId}
+                  refreshSignal={ticket.latestAiAnalysis?.analysisId ?? 0}
+                />
+              </>
             )}
 
             {!ai ? (

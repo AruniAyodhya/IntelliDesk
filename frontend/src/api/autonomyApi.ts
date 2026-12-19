@@ -1,7 +1,10 @@
 import apiClient from "./apiClient";
 import type {
   AgentActionProposal,
+  AgentMetricsResponse,
+  AgentRun,
   AgentSettings,
+  RecentAgentRunSummary,
   TicketAgentActionsResponse,
 } from "../types/autonomy";
 
@@ -58,4 +61,29 @@ export async function undoAgentProposal(
     `/tickets/${ticketId}/agent-actions/${proposalId}/undo`
   );
   return data;
+}
+
+export async function getTicketAgentRuns(ticketId: number): Promise<AgentRun[]> {
+  const { data } = await apiClient.get<{ runs: AgentRun[] }>(`/tickets/${ticketId}/agent-runs`);
+  return data.runs ?? [];
+}
+
+export async function getAgentMetrics(days: number): Promise<AgentMetricsResponse> {
+  const { data } = await apiClient.get<AgentMetricsResponse>("/admin/agent-metrics", {
+    params: { days },
+  });
+  return data;
+}
+
+export async function getRecentAgentRuns(params: {
+  days?: number;
+  limit?: number;
+  route?: string;
+  outcome?: string;
+  tier?: number;
+}): Promise<RecentAgentRunSummary[]> {
+  const { data } = await apiClient.get<{ items: RecentAgentRunSummary[] }>("/admin/agent-runs", {
+    params,
+  });
+  return data.items ?? [];
 }

@@ -11,6 +11,7 @@ import {
   Zap,
 } from "lucide-react";
 import { getAutonomySettings, updateAutonomySettings } from "../../api/autonomyApi";
+import { ShadowReadinessSection } from "../../components/Admin/ShadowReadinessSection";
 import type { AgentSettings, AutonomyMode } from "../../types/autonomy";
 
 const MODE_OPTIONS: {
@@ -367,6 +368,8 @@ export const AutonomySettings: React.FC = () => {
           <span>Save Autonomy Settings</span>
         </button>
       </div>
+
+      <ShadowReadinessSection />
 
       {confirmModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">

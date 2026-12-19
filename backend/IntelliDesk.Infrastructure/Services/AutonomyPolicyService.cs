@@ -78,11 +78,19 @@ public class AutonomyPolicyService : IAutonomyPolicyService
         long ticketId,
         AiAnalyseTicketResponse aiResponse,
         string runId,
+        long? aiAnalysisId = null,
         CancellationToken cancellationToken = default)
     {
         var settings = await EnsureSettingsRowAsync(cancellationToken);
+        var calibratedConf = Math.Clamp(aiResponse.Confidence, 0m, 1m);
+        var maxSim = Math.Clamp(aiResponse.MaxSimilarity, 0m, 1m);
+        var emittedActions = new List<object>();
+
         if (string.Equals(settings.Mode, "Off", StringComparison.OrdinalIgnoreCase))
+        {
+            await TryPersistAgentRunAsync(ticketId, aiAnalysisId, runId, settings.Mode, aiResponse, calibratedConf, maxSim, null, "SkippedOff", emittedActions, cancellationToken);
             return;
+        }
 
         var ticket = await _db.Tickets
             .Include(t => t.Status)
@@ -91,17 +99,14 @@ public class AutonomyPolicyService : IAutonomyPolicyService
         if (ticket is null)
             return;
 
-        var calibratedConf = Math.Clamp(aiResponse.Confidence, 0m, 1m);
-        var maxSim = Math.Clamp(aiResponse.MaxSimilarity, 0m, 1m);
-
         // Hard blocks always force Tier 2 ManualOnly regardless of mode
         var hardBlockReason = GetHardBlockReason(ticket, aiResponse);
         if (hardBlockReason is not null)
         {
             var idemp = $"ticket:{ticketId}:{runId}:escalate_manual_review";
+            var status = settings.Mode == "Shadow" ? "ShadowLogged" : "ManualOnly";
             if (!await _db.AgentActionProposals.AnyAsync(p => p.IdempotencyKey == idemp, cancellationToken))
             {
-                var status = settings.Mode == "Shadow" ? "ShadowLogged" : "ManualOnly";
                 var prop = new AgentActionProposal
                 {
                     TicketId = ticketId,
@@ -127,10 +132,16 @@ public class AutonomyPolicyService : IAutonomyPolicyService
                     CreatedAt = DateTime.UtcNow
                 });
                 await _db.SaveChangesAsync(cancellationToken);
+                emittedActions.Add(new { proposalId = prop.Id, actionType = prop.ActionType, tier = prop.Tier, status = prop.Status });
             }
+            var hardOutcome = aiResponse.AbstentionTriggered ? "Abstained" : (settings.Mode == "Shadow" ? "ShadowLogged" : "ManualOnly");
+            await TryPersistAgentRunAsync(ticketId, aiAnalysisId, runId, settings.Mode, aiResponse, calibratedConf, maxSim, 2, hardOutcome, emittedActions, cancellationToken);
             return;
         }
 
+        int? highestTier = null;
+        var anyAutoExecuted = false;
+        var anyProposed = false;
         var candidates = await BuildCandidateActionsAsync(ticket, aiResponse, runId, settings, calibratedConf, maxSim, cancellationToken);
         foreach (var cand in candidates)
         {
@@ -138,6 +149,7 @@ public class AutonomyPolicyService : IAutonomyPolicyService
                 continue;
 
             var tier = ComputeTier(cand.ToggleEnabled, aiResponse.EvaluatorPassed, calibratedConf, maxSim, settings);
+            highestTier = highestTier.HasValue ? Math.Max(highestTier.Value, tier) : tier;
             var prop = new AgentActionProposal
             {
                 TicketId = ticketId,
@@ -166,16 +178,20 @@ public class AutonomyPolicyService : IAutonomyPolicyService
                     CreatedAt = DateTime.UtcNow
                 });
                 await _db.SaveChangesAsync(cancellationToken);
+                emittedActions.Add(new { proposalId = prop.Id, actionType = prop.ActionType, tier = prop.Tier, status = prop.Status });
                 continue;
             }
 
             if (settings.Mode == "AutoTriage" && tier == 0)
             {
                 await ExecuteProposalInternalAsync(ticket, prop, null, null, isAutonomous: true, cancellationToken);
+                anyAutoExecuted = true;
+                emittedActions.Add(new { proposalId = prop.Id, actionType = prop.ActionType, tier = prop.Tier, status = prop.Status });
                 continue;
             }
 
             prop.Status = "Proposed";
+            anyProposed = true;
             _db.AgentActionProposals.Add(prop);
             _db.AuditLogs.Add(new AuditLog
             {
@@ -187,6 +203,94 @@ public class AutonomyPolicyService : IAutonomyPolicyService
                 CreatedAt = DateTime.UtcNow
             });
             await _db.SaveChangesAsync(cancellationToken);
+            emittedActions.Add(new { proposalId = prop.Id, actionType = prop.ActionType, tier = prop.Tier, status = prop.Status });
+        }
+
+        var outcome = settings.Mode == "Shadow"
+            ? "ShadowLogged"
+            : anyAutoExecuted
+                ? "AutoExecuted"
+                : anyProposed
+                    ? "Proposed"
+                    : "ManualOnly";
+        await TryPersistAgentRunAsync(ticketId, aiAnalysisId, runId, settings.Mode, aiResponse, calibratedConf, maxSim, highestTier ?? 0, outcome, emittedActions, cancellationToken);
+    }
+
+    private async Task TryPersistAgentRunAsync(
+        long ticketId,
+        long? aiAnalysisId,
+        string runId,
+        string autonomyMode,
+        AiAnalyseTicketResponse ai,
+        decimal calibratedConf,
+        decimal maxSim,
+        int? decisionTier,
+        string outcome,
+        List<object> emittedActions,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await _db.AgentRuns.AnyAsync(r => r.RunId == runId, cancellationToken))
+                return;
+
+            var loopStep = ai.TraceSteps.FirstOrDefault(t => t.Step == "agent_react_loop");
+            var run = new AgentRun
+            {
+                RunId = runId,
+                TicketId = ticketId,
+                AiAnalysisId = aiAnalysisId,
+                AutonomyMode = autonomyMode,
+                RouteSelected = string.IsNullOrWhiteSpace(ai.RouteSelected) ? null : Truncate(ai.RouteSelected, 50),
+                RouteConfidence = ai.RouteConfidence,
+                RecommendedQueue = string.IsNullOrWhiteSpace(ai.RecommendedQueue) ? null : Truncate(ai.RecommendedQueue, 100),
+                SuggestedSlaTier = string.IsNullOrWhiteSpace(ai.SuggestedSlaTier) ? null : Truncate(ai.SuggestedSlaTier, 50),
+                StepCount = ai.AgentStepsUsed,
+                StopReason = string.IsNullOrWhiteSpace(ai.AgentStopReason) ? null : Truncate(ai.AgentStopReason, 50),
+                RevisionCount = ai.RevisionCount,
+                InjectionFlagged = ai.InjectionFlagged,
+                AbstentionTriggered = ai.AbstentionTriggered,
+                LowKbMatch = ai.LowKbMatch,
+                EvaluatorStatus = string.IsNullOrWhiteSpace(ai.EvaluatorVerdict?.Status) ? null : Truncate(ai.EvaluatorVerdict.Status, 30),
+                EvaluatorScore = ai.EvaluatorVerdict?.Score,
+                DecisionTier = decisionTier,
+                MaxSimilarity = maxSim,
+                CalibratedConfidence = calibratedConf,
+                PreflightMs = ai.PreflightMs,
+                AgentLoopMs = loopStep?.LatencyMs,
+                EvaluatorLatencyMs = ai.EvaluatorLatencyMs,
+                TotalLatencyMs = ai.TotalLatencyMs,
+                Outcome = Truncate(outcome, 40),
+                SafetyFlagsJson = ai.SafetyFlags.Count > 0 ? JsonSerializer.Serialize(ai.SafetyFlags, JsonOpts) : null,
+                TraceStepsJson = ai.TraceSteps.Count > 0 ? JsonSerializer.Serialize(ai.TraceSteps, JsonOpts) : null,
+                ToolCallsJson = ai.ToolCalls.Count > 0 ? JsonSerializer.Serialize(ai.ToolCalls, JsonOpts) : null,
+                EvaluatorVerdictJson = ai.EvaluatorVerdict is not null ? JsonSerializer.Serialize(ai.EvaluatorVerdict, JsonOpts) : null,
+                AutoActionsTakenJson = emittedActions.Count > 0 ? JsonSerializer.Serialize(emittedActions, JsonOpts) : null,
+                CreatedAt = DateTime.UtcNow
+            };
+            _db.AgentRuns.Add(run);
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to persist AGENT_RUNS row for ticket {TicketId} run {RunId}.", ticketId, runId);
+            try
+            {
+                _db.AuditLogs.Add(new AuditLog
+                {
+                    UserId = null,
+                    Action = "AGENT_TRACE_PERSIST_ERROR",
+                    EntityType = "Ticket",
+                    EntityId = ticketId.ToString(),
+                    Details = Truncate($"runId={runId}|error={ex.Message}", 1800),
+                    CreatedAt = DateTime.UtcNow
+                });
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+            catch
+            {
+                // Suppress secondary audit logging failure
+            }
         }
     }
 

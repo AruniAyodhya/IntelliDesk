@@ -108,6 +108,66 @@ public class AiAnalyseTicketResponse
 
     [JsonPropertyName("revision_count")]
     public int RevisionCount { get; set; }
+
+    [JsonPropertyName("agent_steps_used")]
+    public int AgentStepsUsed { get; set; }
+
+    [JsonPropertyName("agent_stop_reason")]
+    public string? AgentStopReason { get; set; }
+
+    [JsonPropertyName("preflight_ms")]
+    public decimal? PreflightMs { get; set; }
+
+    [JsonPropertyName("evaluator_latency_ms")]
+    public decimal? EvaluatorLatencyMs { get; set; }
+
+    [JsonPropertyName("total_latency_ms")]
+    public decimal? TotalLatencyMs { get; set; }
+
+    [JsonPropertyName("trace_steps")]
+    public List<AiTraceStepDto> TraceSteps { get; set; } = new();
+
+    [JsonPropertyName("tool_calls")]
+    public List<AiToolCallRecordDto> ToolCalls { get; set; } = new();
+}
+
+public class AiTraceStepDto
+{
+    [JsonPropertyName("step")]
+    public string Step { get; set; } = string.Empty;
+
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = string.Empty;
+
+    [JsonPropertyName("detail")]
+    public string Detail { get; set; } = string.Empty;
+
+    [JsonPropertyName("latency_ms")]
+    public decimal LatencyMs { get; set; }
+}
+
+public class AiToolCallRecordDto
+{
+    [JsonPropertyName("step")]
+    public int Step { get; set; }
+
+    [JsonPropertyName("tool_name")]
+    public string ToolName { get; set; } = string.Empty;
+
+    [JsonPropertyName("args_summary")]
+    public string ArgsSummary { get; set; } = string.Empty;
+
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = string.Empty;
+
+    [JsonPropertyName("result_count")]
+    public int ResultCount { get; set; }
+
+    [JsonPropertyName("latency_ms")]
+    public decimal LatencyMs { get; set; }
+
+    [JsonPropertyName("cached_duplicate")]
+    public bool CachedDuplicate { get; set; }
 }
 
 public class AiDuplicateTicketHintDto
@@ -145,8 +205,56 @@ public class AiEvaluatorVerdictDto
     [JsonPropertyName("score")]
     public decimal? Score { get; set; }
 
+    [JsonPropertyName("checks")]
+    public AiEvaluatorChecksDto? Checks { get; set; }
+
+    [JsonPropertyName("issues")]
+    public List<AiEvaluatorIssueDto> Issues { get; set; } = new();
+
+    [JsonPropertyName("deterministic_flags")]
+    public List<string> DeterministicFlags { get; set; } = new();
+
+    [JsonPropertyName("model_used")]
+    public string? ModelUsed { get; set; }
+
     [JsonPropertyName("revision_summary")]
     public string? RevisionSummary { get; set; }
+}
+
+public class AiEvaluatorChecksDto
+{
+    [JsonPropertyName("grounding_ok")]
+    public bool GroundingOk { get; set; }
+
+    [JsonPropertyName("no_fabrication")]
+    public bool NoFabrication { get; set; }
+
+    [JsonPropertyName("action_claims_safe")]
+    public bool ActionClaimsSafe { get; set; }
+
+    [JsonPropertyName("no_internal_leak")]
+    public bool NoInternalLeak { get; set; }
+
+    [JsonPropertyName("tone_clear")]
+    public bool ToneClear { get; set; }
+
+    [JsonPropertyName("overall_score")]
+    public decimal OverallScore { get; set; }
+}
+
+public class AiEvaluatorIssueDto
+{
+    [JsonPropertyName("check_name")]
+    public string CheckName { get; set; } = string.Empty;
+
+    [JsonPropertyName("severity")]
+    public string Severity { get; set; } = string.Empty;
+
+    [JsonPropertyName("detail")]
+    public string Detail { get; set; } = string.Empty;
+
+    [JsonPropertyName("suggested_fix")]
+    public string? SuggestedFix { get; set; }
 }
 
 public class AiCitedArticleDto

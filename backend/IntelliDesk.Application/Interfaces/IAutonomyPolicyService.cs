@@ -16,6 +16,7 @@ public interface IAutonomyPolicyService
         long ticketId,
         AiAnalyseTicketResponse aiResponse,
         string runId,
+        long? aiAnalysisId = null,
         CancellationToken cancellationToken = default);
 
     Task<TicketAgentActionsResponseDto> GetTicketAgentActionsAsync(
