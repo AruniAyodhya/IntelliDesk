@@ -80,7 +80,21 @@ public class AiAnalysisSummaryDto
     public int? ReviewedBy { get; set; }
     public DateTime? ReviewedAt { get; set; }
     public DateTime CreatedAt { get; set; }
+    public decimal? MaxSimilarity { get; set; }
+    public bool AbstentionTriggered { get; set; }
+    public bool LowKbMatch { get; set; }
+    public IReadOnlyList<string> StrippedCitations { get; set; } = Array.Empty<string>();
+    public IReadOnlyList<CitedArticleItemDto> CitedArticles { get; set; } = Array.Empty<CitedArticleItemDto>();
     public IReadOnlyList<AiAnalysisSourceDto> Sources { get; set; } = Array.Empty<AiAnalysisSourceDto>();
+}
+
+public class CitedArticleItemDto
+{
+    public string KbId { get; set; } = string.Empty;
+    public long ArticleId { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Section { get; set; } = string.Empty;
+    public string Excerpt { get; set; } = string.Empty;
 }
 
 public class AiAnalysisSourceDto

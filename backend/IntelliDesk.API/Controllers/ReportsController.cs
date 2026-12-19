@@ -24,4 +24,12 @@ public class ReportsController : ControllerBase
         var summary = await _reportService.GetSummaryAsync(cancellationToken);
         return Ok(summary);
     }
+
+    [HttpGet("ai-feedback")]
+    [ProducesResponseType(typeof(AiFeedbackSummaryDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<AiFeedbackSummaryDto>> GetAiFeedbackSummary(CancellationToken cancellationToken)
+    {
+        var summary = await _reportService.GetAiFeedbackSummaryAsync(cancellationToken);
+        return Ok(summary);
+    }
 }

@@ -168,6 +168,9 @@ public class AppDbContext : DbContext
             e.Property(x => x.ModelVersion).HasMaxLength(80).IsRequired();
             e.Property(x => x.PredictedPriority).HasMaxLength(10);
             e.Property(x => x.Confidence).HasPrecision(5, 4);
+            e.Property(x => x.MaxSimilarity).HasPrecision(5, 4);
+            e.Property(x => x.StrippedCitationsJson).HasMaxLength(2000);
+            e.Property(x => x.CitedArticlesJson).HasColumnType("NCLOB");
             e.Property(x => x.ReviewStatus).HasMaxLength(20).IsRequired();
 
             e.HasOne(x => x.Ticket).WithMany(t => t.AiAnalyses).HasForeignKey(x => x.TicketId).OnDelete(DeleteBehavior.Cascade);

@@ -28,6 +28,11 @@ public class AiAnalysis
     public string? SuggestedDraft { get; set; }
     public string? AnalystTroubleshootingSteps { get; set; }
     public string? RequesterReplyDraft { get; set; }
+    public decimal? MaxSimilarity { get; set; }
+    public bool AbstentionTriggered { get; set; } = false;
+    public bool LowKbMatch { get; set; } = false;
+    public string? StrippedCitationsJson { get; set; }
+    public string? CitedArticlesJson { get; set; }
     public string ReviewStatus { get; set; } = "Pending"; // Pending, Accepted, Edited, Rejected
     public int? ReviewedBy { get; set; }
     public DateTime? ReviewedAt { get; set; }

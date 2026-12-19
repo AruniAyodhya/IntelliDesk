@@ -1,3 +1,4 @@
+using System.Text.Json;
 using IntelliDesk.Application.DTOs.Ai;
 using IntelliDesk.Application.DTOs.Common;
 using IntelliDesk.Application.DTOs.Tickets;
@@ -540,10 +541,10 @@ public class TicketService : ITicketService
         _db.AuditLogs.Add(new AuditLog
         {
             UserId = currentUserId,
-            Action = "AI_REVIEW_SUBMITTED",
+            Action = $"AI_FEEDBACK_{reviewStatus.ToUpperInvariant()}",
             EntityType = "AiAnalysis",
             EntityId = latestAnalysis.AnalysisId.ToString(),
-            Details = $"Reviewed AI analysis for ticket {ticket.TicketRef} with status '{reviewStatus}'.",
+            Details = $"Reviewed AI analysis for ticket {ticket.TicketRef} (Category: {ticket.Category.Name}) with status '{reviewStatus}'.",
             IpAddress = Truncate(ipAddress, 45),
             CreatedAt = now
         });
@@ -584,6 +585,11 @@ public class TicketService : ITicketService
             SuggestedDraft = latestAnalysis.SuggestedDraft,
             AnalystTroubleshootingSteps = latestAnalysis.AnalystTroubleshootingSteps,
             RequesterReplyDraft = latestAnalysis.RequesterReplyDraft ?? latestAnalysis.SuggestedDraft,
+            MaxSimilarity = latestAnalysis.MaxSimilarity,
+            AbstentionTriggered = latestAnalysis.AbstentionTriggered,
+            LowKbMatch = latestAnalysis.LowKbMatch,
+            StrippedCitations = DeserializeList<string>(latestAnalysis.StrippedCitationsJson),
+            CitedArticles = DeserializeList<CitedArticleItemDto>(latestAnalysis.CitedArticlesJson),
             ReviewStatus = latestAnalysis.ReviewStatus,
             ReviewedBy = latestAnalysis.ReviewedBy,
             ReviewedAt = latestAnalysis.ReviewedAt,
@@ -996,6 +1002,11 @@ public class TicketService : ITicketService
                     SuggestedDraft = latestAi.SuggestedDraft,
                     AnalystTroubleshootingSteps = latestAi.AnalystTroubleshootingSteps,
                     RequesterReplyDraft = latestAi.RequesterReplyDraft ?? latestAi.SuggestedDraft,
+                    MaxSimilarity = latestAi.MaxSimilarity,
+                    AbstentionTriggered = latestAi.AbstentionTriggered,
+                    LowKbMatch = latestAi.LowKbMatch,
+                    StrippedCitations = DeserializeList<string>(latestAi.StrippedCitationsJson),
+                    CitedArticles = DeserializeList<CitedArticleItemDto>(latestAi.CitedArticlesJson),
                     ReviewStatus = latestAi.ReviewStatus,
                     ReviewedBy = latestAi.ReviewedBy,
                     ReviewedAt = latestAi.ReviewedAt,
@@ -1107,13 +1118,18 @@ public class TicketService : ITicketService
             .FirstOrDefaultAsync(t => t.TicketId == ticketId, cancellationToken)
             ?? throw new NotFoundException($"Ticket with ID {ticketId} was not found.");
 
+        var checkedSteps = (request.SelectedSteps ?? new List<string>())
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Select(s => s.Trim())
+            .ToList();
+
         var aiResult = await _aiClient.GenerateResolutionAsync(
             new AiGenerateResolutionRequest
             {
                 TicketTitle = ticket.Title,
                 TicketDescription = ticket.Description,
                 RequesterName = ticket.Requester.FullName,
-                SelectedSteps = request.SelectedSteps ?? new List<string>(),
+                SelectedSteps = checkedSteps,
                 ActionType = actionType
             },
             cancellationToken);
@@ -1208,6 +1224,47 @@ public class TicketService : ITicketService
             ? result.SuggestedDraft
             : result.RequesterReplyDraft;
 
+        var safePriority = AllowedPriorities.FirstOrDefault(p =>
+            string.Equals(p, result.PredictedPriority?.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? "Medium";
+
+        var strippedCitations = new List<string>(result.StrippedCitations ?? new List<string>());
+
+        var candidateIds = result.Sources.Select(s => s.ArticleId)
+            .Concat(result.CitedArticles.Select(c => c.ArticleId))
+            .Distinct()
+            .ToList();
+
+        var validArticles = candidateIds.Count > 0
+            ? await db.KnowledgeArticles
+                .AsNoTracking()
+                .Where(a => candidateIds.Contains(a.ArticleId))
+                .Select(a => new { a.ArticleId, a.Title })
+                .ToDictionaryAsync(a => a.ArticleId, a => a.Title, cancellationToken)
+            : new Dictionary<long, string>();
+
+        var validCited = new List<CitedArticleItemDto>();
+        foreach (var cited in result.CitedArticles)
+        {
+            if (validArticles.ContainsKey(cited.ArticleId))
+            {
+                validCited.Add(new CitedArticleItemDto
+                {
+                    KbId = cited.KbId,
+                    ArticleId = cited.ArticleId,
+                    Title = cited.Title,
+                    Section = cited.Section,
+                    Excerpt = cited.Excerpt
+                });
+            }
+            else if (!string.IsNullOrWhiteSpace(cited.KbId))
+            {
+                strippedCitations.Add(cited.KbId);
+            }
+        }
+
+        var distinctStripped = strippedCitations.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
         var analysis = new AiAnalysis
         {
             TicketId = ticketId,
@@ -1215,13 +1272,22 @@ public class TicketService : ITicketService
                 ? "llama-3.3-70b-versatile"
                 : Truncate(result.ModelVersion, 80)!,
             PredictedCategoryId = predictedCategoryId,
-            PredictedPriority = Truncate(result.PredictedPriority, 10),
+            PredictedPriority = safePriority,
             RecommendedDepartmentId = recommendedDepartmentId,
             Confidence = Math.Clamp(result.Confidence, 0m, 1m),
             Rationale = result.Rationale,
             SuggestedDraft = Truncate(requesterDraft, 2000),
             AnalystTroubleshootingSteps = Truncate(result.AnalystTroubleshootingSteps, 2000),
             RequesterReplyDraft = Truncate(requesterDraft, 2000),
+            MaxSimilarity = Math.Clamp(result.MaxSimilarity, 0m, 1m),
+            AbstentionTriggered = result.AbstentionTriggered,
+            LowKbMatch = result.LowKbMatch,
+            StrippedCitationsJson = distinctStripped.Count > 0
+                ? Truncate(JsonSerializer.Serialize(distinctStripped), 2000)
+                : null,
+            CitedArticlesJson = validCited.Count > 0
+                ? JsonSerializer.Serialize(validCited)
+                : null,
             ReviewStatus = "Pending",
             CreatedAt = DateTime.UtcNow
         };
@@ -1232,13 +1298,6 @@ public class TicketService : ITicketService
         var savedSources = new List<AiAnalysisSourceDto>();
         if (result.Sources.Count > 0)
         {
-            var sourceIds = result.Sources.Select(s => s.ArticleId).Distinct().ToList();
-            var validArticles = await db.KnowledgeArticles
-                .AsNoTracking()
-                .Where(a => sourceIds.Contains(a.ArticleId))
-                .Select(a => new { a.ArticleId, a.Title })
-                .ToDictionaryAsync(a => a.ArticleId, a => a.Title, cancellationToken);
-
             foreach (var src in result.Sources)
             {
                 if (!validArticles.TryGetValue(src.ArticleId, out var articleTitle))
@@ -1261,9 +1320,35 @@ public class TicketService : ITicketService
                     SimilarityScore = similarity
                 });
             }
-
-            await db.SaveChangesAsync(cancellationToken);
         }
+
+        if (analysis.AbstentionTriggered)
+        {
+            db.AuditLogs.Add(new AuditLog
+            {
+                UserId = null,
+                Action = "AI_ABSTENTION",
+                EntityType = "AiAnalysis",
+                EntityId = analysis.AnalysisId.ToString(),
+                Details = $"AI abstained on ticket {ticketId} (max_similarity={analysis.MaxSimilarity}).",
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
+        if (distinctStripped.Count > 0)
+        {
+            db.AuditLogs.Add(new AuditLog
+            {
+                UserId = null,
+                Action = "AI_CITATIONS_STRIPPED",
+                EntityType = "AiAnalysis",
+                EntityId = analysis.AnalysisId.ToString(),
+                Details = $"Stripped ungrounded citations: {string.Join(", ", distinctStripped)}.",
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
 
         return new AiAnalysisSummaryDto
         {
@@ -1279,12 +1364,31 @@ public class TicketService : ITicketService
             SuggestedDraft = analysis.SuggestedDraft,
             AnalystTroubleshootingSteps = analysis.AnalystTroubleshootingSteps,
             RequesterReplyDraft = analysis.RequesterReplyDraft,
+            MaxSimilarity = analysis.MaxSimilarity,
+            AbstentionTriggered = analysis.AbstentionTriggered,
+            LowKbMatch = analysis.LowKbMatch,
+            StrippedCitations = distinctStripped,
+            CitedArticles = validCited,
             ReviewStatus = analysis.ReviewStatus,
             ReviewedBy = analysis.ReviewedBy,
             ReviewedAt = analysis.ReviewedAt,
             CreatedAt = analysis.CreatedAt,
             Sources = savedSources
         };
+    }
+
+    private static List<T> DeserializeList<T>(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return new List<T>();
+        try
+        {
+            return JsonSerializer.Deserialize<List<T>>(json) ?? new List<T>();
+        }
+        catch
+        {
+            return new List<T>();
+        }
     }
 
     private async Task SendFeedbackInBackgroundAsync(AiFeedbackPayload payload)

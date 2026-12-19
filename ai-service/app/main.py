@@ -16,13 +16,25 @@ from app.schemas import (
     GenerateResolutionRequest,
     GenerateResolutionResponse,
     HealthResponse,
+    ReindexRequest,
+    ReindexResponse,
     RetrieveGuidanceRequest,
     RetrieveGuidanceResponse,
     SourceReference,
 )
 
-rag_service = RagService(kb_path=settings.kb_path, model_name=settings.embedding_model)
-llm_service = LlmService(api_key=settings.groq_api_key, model_name=settings.groq_model)
+rag_service = RagService(
+    kb_path=settings.kb_path,
+    model_name=settings.embedding_model,
+    rrf_k=settings.rrf_k,
+)
+llm_service = LlmService(
+    api_key=settings.groq_api_key,
+    model_name=settings.groq_model,
+    min_similarity=settings.rag_min_similarity,
+    temp_structured=settings.llm_temp_structured,
+    temp_email=settings.llm_temp_email,
+)
 
 
 @asynccontextmanager
@@ -33,8 +45,8 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="IntelliDesk AI Service",
-    version="1.0.0",
-    description="Advisory ticket classification, priority prediction, and KB-grounded RAG drafting.",
+    version="1.1.0",
+    description="Advisory ticket classification, hybrid RAG retrieval, and guarded drafting.",
     lifespan=lifespan,
 )
 
@@ -52,7 +64,23 @@ def health_check() -> HealthResponse:
     return HealthResponse(
         status="ok",
         loaded_articles=rag_service.article_count,
+        loaded_chunks=rag_service.chunk_count,
         embedding_model=settings.embedding_model,
+    )
+
+
+@app.post(
+    "/api/ai/reindex",
+    response_model=ReindexResponse,
+    dependencies=[Depends(verify_internal_api_key)],
+)
+def reindex_knowledge_base(request: ReindexRequest) -> ReindexResponse:
+    payload = [a.model_dump() for a in request.articles]
+    article_count, chunk_count = rag_service.reindex(payload)
+    return ReindexResponse(
+        status="reindexed",
+        indexed_articles=article_count,
+        indexed_chunks=chunk_count,
     )
 
 
@@ -63,7 +91,7 @@ def health_check() -> HealthResponse:
 )
 def analyse_ticket(request: AnalyseTicketRequest) -> AnalyseTicketResponse:
     query_text = f"{request.title}\n{request.description}"
-    retrieved = rag_service.retrieve(query_text=query_text, top_k=3)
+    retrieved = rag_service.retrieve(query_text=query_text, top_k=settings.rag_top_k)
     try:
         return llm_service.analyse_ticket(
             title=request.title,
@@ -90,7 +118,10 @@ def retrieve_guidance(request: RetrieveGuidanceRequest) -> RetrieveGuidanceRespo
     sources = [
         SourceReference(
             article_id=a["article_id"],
+            kb_id=a.get("kb_id", ""),
             title=a["title"],
+            section=a.get("section", "full_body"),
+            excerpt=a.get("excerpt", ""),
             retrieval_rank=a["retrieval_rank"],
             similarity_score=a["similarity_score"],
         )

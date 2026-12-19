@@ -105,4 +105,37 @@ public class AiServiceClient : IAiServiceClient
             return null;
         }
     }
+
+    public async Task<bool> ReindexKnowledgeBaseAsync(
+        IEnumerable<AiReindexArticleDto> publishedArticles,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var payload = new AiReindexRequest
+            {
+                Articles = publishedArticles.ToList()
+            };
+
+            using var response = await _httpClient.PostAsJsonAsync(
+                "/api/ai/reindex",
+                payload,
+                cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning(
+                    "AI service returned status {StatusCode} for /api/ai/reindex.",
+                    (int)response.StatusCode);
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to call AI service /api/ai/reindex.");
+            return false;
+        }
+    }
 }

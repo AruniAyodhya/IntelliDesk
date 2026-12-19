@@ -48,6 +48,63 @@ public class AiAnalyseTicketResponse
 
     [JsonPropertyName("sources")]
     public List<AiSourceItemDto> Sources { get; set; } = new();
+
+    [JsonPropertyName("cited_articles")]
+    public List<AiCitedArticleDto> CitedArticles { get; set; } = new();
+
+    [JsonPropertyName("max_similarity")]
+    public decimal MaxSimilarity { get; set; }
+
+    [JsonPropertyName("abstention_triggered")]
+    public bool AbstentionTriggered { get; set; }
+
+    [JsonPropertyName("low_kb_match")]
+    public bool LowKbMatch { get; set; }
+
+    [JsonPropertyName("stripped_citations")]
+    public List<string> StrippedCitations { get; set; } = new();
+}
+
+public class AiCitedArticleDto
+{
+    [JsonPropertyName("kb_id")]
+    public string KbId { get; set; } = string.Empty;
+
+    [JsonPropertyName("article_id")]
+    public long ArticleId { get; set; }
+
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    [JsonPropertyName("section")]
+    public string Section { get; set; } = string.Empty;
+
+    [JsonPropertyName("excerpt")]
+    public string Excerpt { get; set; } = string.Empty;
+}
+
+public class AiReindexArticleDto
+{
+    [JsonPropertyName("article_id")]
+    public long ArticleId { get; set; }
+
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    [JsonPropertyName("category")]
+    public string Category { get; set; } = string.Empty;
+
+    [JsonPropertyName("body")]
+    public string Body { get; set; } = string.Empty;
+
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = "Published";
+}
+
+public class AiReindexRequest
+{
+    [JsonPropertyName("articles")]
+    public List<AiReindexArticleDto> Articles { get; set; } = new();
 }
 
 public class AiSourceItemDto

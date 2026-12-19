@@ -21,4 +21,10 @@ public interface IKnowledgeService
         int currentUserId,
         string? ipAddress,
         CancellationToken cancellationToken = default);
+
+    Task<KnowledgeArticleDto> ArchiveArticleAsync(
+        long articleId,
+        int currentUserId,
+        string? ipAddress,
+        CancellationToken cancellationToken = default);
 }

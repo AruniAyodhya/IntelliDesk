@@ -58,4 +58,50 @@ public class ReportService : IReportService
             ByPriority = byPriority
         };
     }
+
+    public async Task<AiFeedbackSummaryDto> GetAiFeedbackSummaryAsync(CancellationToken cancellationToken = default)
+    {
+        var reviewed = await _db.AiAnalyses
+            .AsNoTracking()
+            .Include(a => a.Ticket).ThenInclude(t => t.Category)
+            .Where(a => a.ReviewStatus == "Accepted" || a.ReviewStatus == "Edited" || a.ReviewStatus == "Rejected")
+            .Select(a => new
+            {
+                a.ReviewStatus,
+                CategoryName = a.Ticket.Category.Name
+            })
+            .ToListAsync(cancellationToken);
+
+        var byCategory = reviewed
+            .GroupBy(x => x.CategoryName)
+            .OrderBy(g => g.Key)
+            .Select(g =>
+            {
+                var total = g.Count();
+                var accepted = g.Count(x => x.ReviewStatus == "Accepted");
+                var edited = g.Count(x => x.ReviewStatus == "Edited");
+                var rejected = g.Count(x => x.ReviewStatus == "Rejected");
+                return new AiFeedbackCategoryRateDto
+                {
+                    CategoryName = g.Key,
+                    Total = total,
+                    Accepted = accepted,
+                    Edited = edited,
+                    Rejected = rejected,
+                    AcceptRate = total > 0 ? Math.Round(accepted * 100.0 / total, 1) : 0,
+                    EditRate = total > 0 ? Math.Round(edited * 100.0 / total, 1) : 0,
+                    RejectRate = total > 0 ? Math.Round(rejected * 100.0 / total, 1) : 0
+                };
+            })
+            .ToList();
+
+        return new AiFeedbackSummaryDto
+        {
+            TotalReviews = reviewed.Count,
+            AcceptedCount = reviewed.Count(x => x.ReviewStatus == "Accepted"),
+            EditedCount = reviewed.Count(x => x.ReviewStatus == "Edited"),
+            RejectedCount = reviewed.Count(x => x.ReviewStatus == "Rejected"),
+            ByCategory = byCategory
+        };
+    }
 }

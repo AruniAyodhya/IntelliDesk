@@ -26,7 +26,12 @@ import axios from "axios";
 import apiClient from "../../api/apiClient";
 import { PriorityBadge, StatusBadge } from "../../components/Common/Badges";
 import { useAuth } from "../../context/AuthContext";
-import type { CategoryOption, SupportAgentOption, TicketDetail } from "../../types/ticket";
+import type {
+  CategoryOption,
+  CitedArticleItem,
+  SupportAgentOption,
+  TicketDetail,
+} from "../../types/ticket";
 
 const NEXT_STATUS_MAP: Record<string, string> = {
   New: "Triaged",
@@ -101,6 +106,7 @@ export const TicketWorkspace: React.FC = () => {
   const [closingMessage, setClosingMessage] = useState("");
   const [postClosingAsReply, setPostClosingAsReply] = useState(true);
   const [generatingClosing, setGeneratingClosing] = useState(false);
+  const [activeCitation, setActiveCitation] = useState<CitedArticleItem | null>(null);
 
   const fetchWorkspaceData = useCallback(async () => {
     if (!id) return;
@@ -126,6 +132,7 @@ export const TicketWorkspace: React.FC = () => {
         setOverrideCategoryId(data.latestAiAnalysis.predictedCategoryId);
         setOverridePriority(data.latestAiAnalysis.predictedPriority);
       }
+      setSelectedSteps([]);
       setError(null);
     } catch (err) {
       if (axios.isAxiosError(err)) {
@@ -923,6 +930,25 @@ export const TicketWorkspace: React.FC = () => {
               </div>
             ) : (
               <>
+                {/* Low KB Match / Abstention Warning Banner */}
+                {(ai.lowKbMatch ||
+                  ai.abstentionTriggered ||
+                  (ai.maxSimilarity !== null &&
+                    ai.maxSimilarity !== undefined &&
+                    ai.maxSimilarity < 0.4)) && (
+                  <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+                    <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-amber-600" />
+                    <div>
+                      <p className="font-semibold">Low KB Match — Verify Manually</p>
+                      <p className="mt-0.5 text-[11px] text-amber-800">
+                        {ai.abstentionTriggered
+                          ? "No sufficiently grounded KB article matched this ticket. Manual triage is required."
+                          : "Confidence is capped due to weak KB similarity. Review carefully before acting."}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 {/* Confidence Badge */}
                 <div className="inline-flex items-center gap-2 rounded-full border border-ai-border/40 bg-white px-3 py-1 text-xs font-bold text-ai-primary shadow-sm">
                   <span className="h-2 w-2 rounded-full bg-ai-primary" />
@@ -1037,28 +1063,60 @@ export const TicketWorkspace: React.FC = () => {
                 )}
 
                 {/* Cited Knowledge Sources */}
-                <div className="bg-white rounded-lg border border-indigo-100 p-3.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                <div className="bg-white rounded-lg border border-indigo-100 p-3.5 space-y-2.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                     Cited Knowledge Sources
                   </p>
+                  {ai.citedArticles && ai.citedArticles.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {ai.citedArticles.map((cit) => (
+                        <button
+                          key={`${cit.kbId}-${cit.section}`}
+                          type="button"
+                          onClick={() => setActiveCitation(cit)}
+                          className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-ai-bg px-2 py-1 text-[11px] font-semibold text-ai-primary hover:bg-indigo-100 transition-colors"
+                        >
+                          <FileText className="w-3 h-3" />
+                          <span>{cit.kbId}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {ai.sources.length === 0 ? (
                     <p className="text-xs text-slate-400">No KB sources cited.</p>
                   ) : (
                     <ul className="space-y-1.5">
-                      {ai.sources.map((src) => (
-                        <li
-                          key={src.articleId}
-                          className="flex items-center justify-between gap-2 text-xs text-slate-700"
-                        >
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <FileText className="w-3.5 h-3.5 text-ai-primary shrink-0" />
-                            <span className="truncate">{src.articleTitle}</span>
-                          </div>
-                          <span className="shrink-0 font-mono text-[11px] font-semibold text-ai-primary">
-                            {Math.round(src.similarityScore * 100)}%
-                          </span>
-                        </li>
-                      ))}
+                      {ai.sources.map((src) => {
+                        const matchedCit = ai.citedArticles?.find((c) => c.articleId === src.articleId);
+                        return (
+                          <li
+                            key={src.articleId}
+                            className="flex items-center justify-between gap-2 text-xs text-slate-700"
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setActiveCitation(
+                                  matchedCit ?? {
+                                    kbId: `KB-${String(src.articleId).padStart(3, "0")}`,
+                                    articleId: src.articleId,
+                                    title: src.articleTitle,
+                                    section: "full_body",
+                                    excerpt: "Open Knowledge Base for full article details.",
+                                  }
+                                )
+                              }
+                              className="flex items-center gap-1.5 min-w-0 text-left hover:text-ai-primary transition-colors"
+                            >
+                              <FileText className="w-3.5 h-3.5 text-ai-primary shrink-0" />
+                              <span className="truncate">{src.articleTitle}</span>
+                            </button>
+                            <span className="shrink-0 font-mono text-[11px] font-semibold text-ai-primary">
+                              {Math.round(src.similarityScore * 100)}%
+                            </span>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </div>
@@ -1345,6 +1403,40 @@ export const TicketWorkspace: React.FC = () => {
                   <span>Confirm Close</span>
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cited KB Article Excerpt Modal */}
+      {activeCitation && (
+        <div
+          onClick={() => setActiveCitation(null)}
+          className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-surface border border-slate-200 rounded-xl shadow-xl max-w-lg w-full p-6 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-ai-bg px-2.5 py-0.5 text-xs font-semibold text-ai-primary">
+                <FileText className="w-3.5 h-3.5" />
+                <span>{activeCitation.kbId}</span>
+              </span>
+              <span className="text-xs text-slate-500">Section: {activeCitation.section}</span>
+            </div>
+            <h3 className="text-base font-bold text-brand-navy">{activeCitation.title}</h3>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700 whitespace-pre-line leading-relaxed max-h-64 overflow-y-auto">
+              {activeCitation.excerpt}
+            </div>
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setActiveCitation(null)}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Close
+              </button>
             </div>
           </div>
         </div>
