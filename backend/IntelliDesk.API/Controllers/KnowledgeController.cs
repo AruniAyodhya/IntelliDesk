@@ -59,4 +59,19 @@ public class KnowledgeController : ControllerBase
         var published = await _knowledgeService.PublishArticleAsync(id, userId, ipAddress, cancellationToken);
         return Ok(published);
     }
+
+    [HttpPatch("{id:long}/archive")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(KnowledgeArticleDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<KnowledgeArticleDto>> Archive(
+        long id,
+        CancellationToken cancellationToken)
+    {
+        var userId = User.GetUserId();
+        var ipAddress = Request.GetClientIpAddress(HttpContext);
+
+        var archived = await _knowledgeService.ArchiveArticleAsync(id, userId, ipAddress, cancellationToken);
+        return Ok(archived);
+    }
 }

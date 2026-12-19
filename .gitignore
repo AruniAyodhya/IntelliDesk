@@ -14,6 +14,7 @@ venv/
 ENV/
 .pytest_cache/
 feedback_log.jsonl
+last_eval_report.json
 
 # .NET / ASP.NET Core
 bin/

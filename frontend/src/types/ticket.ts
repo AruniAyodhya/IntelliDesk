@@ -75,6 +75,14 @@ export interface AiAnalysisSourceItem {
   similarityScore: number;
 }
 
+export interface CitedArticleItem {
+  kbId: string;
+  articleId: number;
+  title: string;
+  section: string;
+  excerpt: string;
+}
+
 export interface AiAnalysisSummary {
   analysisId: number;
   modelVersion: string;
@@ -88,6 +96,11 @@ export interface AiAnalysisSummary {
   suggestedDraft: string | null;
   analystTroubleshootingSteps: string | null;
   requesterReplyDraft: string | null;
+  maxSimilarity?: number | null;
+  abstentionTriggered?: boolean;
+  lowKbMatch?: boolean;
+  strippedCitations?: string[];
+  citedArticles?: CitedArticleItem[];
   reviewStatus: string;
   reviewedBy: number | null;
   reviewedAt: string | null;

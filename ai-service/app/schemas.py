@@ -1,6 +1,34 @@
 from typing import Literal
 from pydantic import BaseModel, Field
 
+CategoryLiteral = Literal[
+    "Hardware & Laptops",
+    "Password & Access",
+    "Printers & Peripherals",
+    "Email & Outlook",
+    "Network & VPN",
+    "Business Systems",
+]
+
+PriorityLiteral = Literal["Low", "Medium", "High", "Critical"]
+
+DepartmentLiteral = Literal[
+    "IT Service Desk",
+    "Network & Infrastructure",
+    "Business Applications",
+]
+
+TicketStatusLiteral = Literal[
+    "New",
+    "Triaged",
+    "Assigned",
+    "In Progress",
+    "Resolved",
+    "Closed",
+]
+
+ConfidenceBandLiteral = Literal["High", "Medium", "Low"]
+
 
 class AnalyseTicketRequest(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
@@ -10,33 +38,59 @@ class AnalyseTicketRequest(BaseModel):
 
 class RetrieveGuidanceRequest(BaseModel):
     query: str = Field(..., min_length=1)
-    top_k: int = Field(default=3, ge=1, le=10)
+    top_k: int = Field(default=4, ge=1, le=10)
 
 
 class SourceReference(BaseModel):
     article_id: int
+    kb_id: str = ""
     title: str
+    section: str = "full_body"
+    excerpt: str = ""
     retrieval_rank: int
     similarity_score: float
 
 
-class AnalyseTicketResponse(BaseModel):
-    predicted_category: str
-    predicted_priority: str
-    recommended_department: str
+class CitedArticle(BaseModel):
+    kb_id: str
+    article_id: int
+    title: str
+    section: str
+    excerpt: str
+
+
+class LlmTicketOutput(BaseModel):
+    predicted_category: CategoryLiteral
+    predicted_priority: PriorityLiteral
+    recommended_department: DepartmentLiteral
     confidence: float = Field(..., ge=0.0, le=1.0)
-    confidence_band: Literal["High", "Medium", "Low"]
+    rationale: str = Field(..., min_length=1)
+    analyst_troubleshooting_steps: str = Field(..., min_length=1)
+    cited_kb_ids: list[str] = Field(default_factory=list)
+
+
+class AnalyseTicketResponse(BaseModel):
+    predicted_category: CategoryLiteral
+    predicted_priority: PriorityLiteral
+    recommended_department: DepartmentLiteral
+    confidence: float = Field(..., ge=0.0, le=1.0)
+    confidence_band: ConfidenceBandLiteral
     rationale: str
     analyst_troubleshooting_steps: str
     requester_reply_draft: str
     suggested_draft: str
     sources: list[SourceReference]
+    cited_articles: list[CitedArticle] = Field(default_factory=list)
+    max_similarity: float = 0.0
+    abstention_triggered: bool = False
+    low_kb_match: bool = False
+    stripped_citations: list[str] = Field(default_factory=list)
     model_version: str
 
 
 class RetrieveGuidanceResponse(BaseModel):
     query: str
-    confidence_band: Literal["High", "Medium", "Low"]
+    confidence_band: ConfidenceBandLiteral
     suggested_draft: str
     sources: list[SourceReference]
 
@@ -60,6 +114,7 @@ class FeedbackResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: str
     loaded_articles: int
+    loaded_chunks: int = 0
     embedding_model: str
 
 
@@ -74,3 +129,22 @@ class GenerateResolutionRequest(BaseModel):
 class GenerateResolutionResponse(BaseModel):
     resolution_summary: str
     requester_message: str
+
+
+class ReindexArticleInput(BaseModel):
+    article_id: int
+    title: str
+    category: str
+    body: str
+    status: str = "Published"
+    is_published: bool | None = None
+
+
+class ReindexRequest(BaseModel):
+    articles: list[ReindexArticleInput] = Field(default_factory=list)
+
+
+class ReindexResponse(BaseModel):
+    status: str
+    indexed_articles: int
+    indexed_chunks: int

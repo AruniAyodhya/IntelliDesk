@@ -15,4 +15,8 @@ public interface IAiServiceClient
     Task<AiGenerateResolutionResponse?> GenerateResolutionAsync(
         AiGenerateResolutionRequest request,
         CancellationToken cancellationToken = default);
+
+    Task<bool> ReindexKnowledgeBaseAsync(
+        IEnumerable<AiReindexArticleDto> publishedArticles,
+        CancellationToken cancellationToken = default);
 }

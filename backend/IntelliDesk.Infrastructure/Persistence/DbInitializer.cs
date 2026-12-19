@@ -38,6 +38,36 @@ public static class DbInitializer
                 IF v_cnt = 0 THEN
                     EXECUTE IMMEDIATE 'ALTER TABLE ""USERS"" ADD (""ProfilePictureUrl"" NVARCHAR2(500) NULL)';
                 END IF;
+
+                SELECT COUNT(*) INTO v_cnt FROM USER_TAB_COLUMNS
+                WHERE TABLE_NAME = 'AI_ANALYSES' AND COLUMN_NAME = 'MaxSimilarity';
+                IF v_cnt = 0 THEN
+                    EXECUTE IMMEDIATE 'ALTER TABLE ""AI_ANALYSES"" ADD (""MaxSimilarity"" DECIMAL(5,4) NULL)';
+                END IF;
+
+                SELECT COUNT(*) INTO v_cnt FROM USER_TAB_COLUMNS
+                WHERE TABLE_NAME = 'AI_ANALYSES' AND COLUMN_NAME = 'AbstentionTriggered';
+                IF v_cnt = 0 THEN
+                    EXECUTE IMMEDIATE 'ALTER TABLE ""AI_ANALYSES"" ADD (""AbstentionTriggered"" NUMBER(1) DEFAULT 0 NOT NULL)';
+                END IF;
+
+                SELECT COUNT(*) INTO v_cnt FROM USER_TAB_COLUMNS
+                WHERE TABLE_NAME = 'AI_ANALYSES' AND COLUMN_NAME = 'LowKbMatch';
+                IF v_cnt = 0 THEN
+                    EXECUTE IMMEDIATE 'ALTER TABLE ""AI_ANALYSES"" ADD (""LowKbMatch"" NUMBER(1) DEFAULT 0 NOT NULL)';
+                END IF;
+
+                SELECT COUNT(*) INTO v_cnt FROM USER_TAB_COLUMNS
+                WHERE TABLE_NAME = 'AI_ANALYSES' AND COLUMN_NAME = 'StrippedCitationsJson';
+                IF v_cnt = 0 THEN
+                    EXECUTE IMMEDIATE 'ALTER TABLE ""AI_ANALYSES"" ADD (""StrippedCitationsJson"" NVARCHAR2(2000) NULL)';
+                END IF;
+
+                SELECT COUNT(*) INTO v_cnt FROM USER_TAB_COLUMNS
+                WHERE TABLE_NAME = 'AI_ANALYSES' AND COLUMN_NAME = 'CitedArticlesJson';
+                IF v_cnt = 0 THEN
+                    EXECUTE IMMEDIATE 'ALTER TABLE ""AI_ANALYSES"" ADD (""CitedArticlesJson"" NCLOB NULL)';
+                END IF;
             END;");
 
         if (!await db.Roles.AnyAsync())
