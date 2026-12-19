@@ -29,6 +29,37 @@ TicketStatusLiteral = Literal[
 
 ConfidenceBandLiteral = Literal["High", "Medium", "Low"]
 
+RouteName = Literal[
+    "network_vpn_flow",
+    "access_identity_flow",
+    "hardware_flow",
+    "software_app_flow",
+    "out_of_scope_abstain",
+]
+
+
+class TraceStep(BaseModel):
+    step: str
+    status: Literal["ok", "fallback", "skipped", "error", "timeout"]
+    detail: str
+    latency_ms: float = 0.0
+
+
+class RoutingDecision(BaseModel):
+    route_selected: RouteName
+    route_confidence: float = Field(..., ge=0.0, le=1.0)
+    routing_reason: str
+    recommended_queue: str
+    suggested_sla_tier: str
+    used_fallback: bool = False
+    trace_steps: list[TraceStep] = Field(default_factory=list)
+
+
+class RouterLlmOutput(BaseModel):
+    route_selected: RouteName
+    route_confidence: float = Field(..., ge=0.0, le=1.0)
+    routing_reason: str = Field(..., min_length=1)
+
 
 class AnalyseTicketRequest(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
@@ -86,6 +117,16 @@ class AnalyseTicketResponse(BaseModel):
     low_kb_match: bool = False
     stripped_citations: list[str] = Field(default_factory=list)
     model_version: str
+    route_selected: RouteName | None = None
+    route_confidence: float | None = None
+    routing_reason: str | None = None
+    recommended_queue: str | None = None
+    suggested_sla_tier: str | None = None
+    injection_flagged: bool = False
+    safety_flags: list[str] = Field(default_factory=list)
+    preflight_ms: float | None = None
+    total_latency_ms: float | None = None
+    trace_steps: list[TraceStep] = Field(default_factory=list)
 
 
 class RetrieveGuidanceResponse(BaseModel):
@@ -116,6 +157,21 @@ class HealthResponse(BaseModel):
     loaded_articles: int
     loaded_chunks: int = 0
     embedding_model: str
+    routing_enabled: bool = True
+
+
+class RoutePreviewResponse(BaseModel):
+    route_selected: RouteName
+    route_confidence: float = Field(..., ge=0.0, le=1.0)
+    routing_reason: str
+    recommended_queue: str
+    suggested_sla_tier: str
+    injection_flagged: bool = False
+    safety_flags: list[str] = Field(default_factory=list)
+    max_similarity: float = 0.0
+    preflight_ms: float = 0.0
+    total_latency_ms: float = 0.0
+    trace_steps: list[TraceStep] = Field(default_factory=list)
 
 
 class GenerateResolutionRequest(BaseModel):

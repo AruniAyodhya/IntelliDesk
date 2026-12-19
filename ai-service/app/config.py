@@ -12,6 +12,11 @@ class Settings(BaseSettings):
     rrf_k: int = 60
     llm_temp_structured: float = 0.1
     llm_temp_email: float = 0.25
+    routing_enabled: bool = True
+    llm_model_router: str = "llama-3.3-70b-versatile"
+    llm_temp_router: float = 0.0
+    router_min_confidence: float = 0.60
+    preflight_timeout_sec: float = 10.0
     kb_path: Path = Path(__file__).resolve().parent / "data" / "kb_articles.json"
     feedback_log_path: Path = Path(__file__).resolve().parent.parent / "feedback_log.jsonl"
 

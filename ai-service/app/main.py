@@ -1,10 +1,15 @@
+import asyncio
 import hmac
 import json
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 
+from app.agent.flows import get_route_config
+from app.agent.preflight import run_preflight
+from app.agent.router import route_ticket
 from app.config import settings
 from app.llm_service import LlmService
 from app.rag_service import RagService
@@ -20,7 +25,9 @@ from app.schemas import (
     ReindexResponse,
     RetrieveGuidanceRequest,
     RetrieveGuidanceResponse,
+    RoutePreviewResponse,
     SourceReference,
+    TraceStep,
 )
 
 rag_service = RagService(
@@ -66,6 +73,7 @@ def health_check() -> HealthResponse:
         loaded_articles=rag_service.article_count,
         loaded_chunks=rag_service.chunk_count,
         embedding_model=settings.embedding_model,
+        routing_enabled=settings.routing_enabled,
     )
 
 
@@ -85,22 +93,140 @@ def reindex_knowledge_base(request: ReindexRequest) -> ReindexResponse:
 
 
 @app.post(
+    "/api/ai/route-preview",
+    response_model=RoutePreviewResponse,
+    dependencies=[Depends(verify_internal_api_key)],
+)
+async def route_preview(request: AnalyseTicketRequest) -> RoutePreviewResponse:
+    total_start = time.perf_counter()
+    preflight = await run_preflight(
+        title=request.title,
+        description=request.description,
+        rag_service=rag_service,
+        top_k=settings.rag_top_k,
+        timeout_sec=settings.preflight_timeout_sec,
+    )
+    decision = await route_ticket(
+        title=request.title,
+        description=request.description,
+        preflight=preflight,
+        api_key=settings.groq_api_key,
+        model_name=settings.llm_model_router,
+        temperature=settings.llm_temp_router,
+        router_min_confidence=settings.router_min_confidence,
+        rag_min_similarity=settings.rag_min_similarity,
+    )
+    total_ms = round((time.perf_counter() - total_start) * 1000, 2)
+    return RoutePreviewResponse(
+        route_selected=decision.route_selected,
+        route_confidence=decision.route_confidence,
+        routing_reason=decision.routing_reason,
+        recommended_queue=decision.recommended_queue,
+        suggested_sla_tier=decision.suggested_sla_tier,
+        injection_flagged=preflight.safety.injection_flagged,
+        safety_flags=preflight.safety.safety_flags,
+        max_similarity=preflight.max_similarity,
+        preflight_ms=preflight.preflight_ms,
+        total_latency_ms=total_ms,
+        trace_steps=[*preflight.trace_steps, *decision.trace_steps],
+    )
+
+
+@app.post(
     "/api/ai/analyse-ticket",
     response_model=AnalyseTicketResponse,
     dependencies=[Depends(verify_internal_api_key)],
 )
-def analyse_ticket(request: AnalyseTicketRequest) -> AnalyseTicketResponse:
-    query_text = f"{request.title}\n{request.description}"
-    retrieved = rag_service.retrieve(query_text=query_text, top_k=settings.rag_top_k)
-    try:
-        return llm_service.analyse_ticket(
-            title=request.title,
-            description=request.description,
-            impact=request.impact,
-            retrieved_articles=retrieved,
+async def analyse_ticket(request: AnalyseTicketRequest) -> AnalyseTicketResponse:
+    total_start = time.perf_counter()
+
+    # Feature toggle: run legacy linear pipeline when routing is disabled
+    if not settings.routing_enabled:
+        query_text = f"{request.title}\n{request.description}"
+        retrieved = await asyncio.to_thread(rag_service.retrieve, query_text, settings.rag_top_k)
+        try:
+            resp = await asyncio.to_thread(
+                llm_service.analyse_ticket,
+                request.title,
+                request.description,
+                request.impact,
+                retrieved,
+                None,
+            )
+            resp.total_latency_ms = round((time.perf_counter() - total_start) * 1000, 2)
+            return resp
+        except RuntimeError as exc:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+
+    preflight = await run_preflight(
+        title=request.title,
+        description=request.description,
+        rag_service=rag_service,
+        top_k=settings.rag_top_k,
+        timeout_sec=settings.preflight_timeout_sec,
+    )
+    decision = await route_ticket(
+        title=request.title,
+        description=request.description,
+        preflight=preflight,
+        api_key=settings.groq_api_key,
+        model_name=settings.llm_model_router,
+        temperature=settings.llm_temp_router,
+        router_min_confidence=settings.router_min_confidence,
+        rag_min_similarity=settings.rag_min_similarity,
+    )
+    trace_steps: list[TraceStep] = [*preflight.trace_steps, *decision.trace_steps]
+    route_config = get_route_config(decision.route_selected)
+
+    if decision.route_selected == "out_of_scope_abstain":
+        t_gen = time.perf_counter()
+        resp = llm_service.build_abstention_response(
+            retrieved_articles=preflight.retrieved_articles,
+            rationale=decision.routing_reason,
+            default_category=route_config.default_category,
+            default_department=route_config.recommended_queue,
         )
-    except RuntimeError as exc:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+        trace_steps.append(
+            TraceStep(
+                step="diagnosis_generation",
+                status="skipped",
+                detail="out_of_scope_abstain",
+                latency_ms=round((time.perf_counter() - t_gen) * 1000, 2),
+            )
+        )
+    else:
+        t_gen = time.perf_counter()
+        try:
+            resp = await asyncio.to_thread(
+                llm_service.analyse_ticket,
+                request.title,
+                request.description,
+                request.impact,
+                preflight.retrieved_articles,
+                route_config,
+            )
+            trace_steps.append(
+                TraceStep(
+                    step="diagnosis_generation",
+                    status="ok" if not resp.abstention_triggered else "skipped",
+                    detail=f"route={route_config.name},abstain={resp.abstention_triggered}",
+                    latency_ms=round((time.perf_counter() - t_gen) * 1000, 2),
+                )
+            )
+        except RuntimeError as exc:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+
+    resp.route_selected = decision.route_selected
+    resp.route_confidence = decision.route_confidence
+    resp.routing_reason = decision.routing_reason
+    resp.recommended_queue = decision.recommended_queue
+    resp.suggested_sla_tier = decision.suggested_sla_tier
+    resp.injection_flagged = preflight.safety.injection_flagged
+    resp.safety_flags = preflight.safety.safety_flags
+    resp.preflight_ms = preflight.preflight_ms
+    resp.total_latency_ms = round((time.perf_counter() - total_start) * 1000, 2)
+    resp.trace_steps = trace_steps
+    return resp
 
 
 @app.post(

@@ -4,105 +4,120 @@
     "title": "Laptop battery not charging when plugged in",
     "description": "My Lenovo ThinkPad AC adapter LED is on but Windows says plugged in not charging and batteryreport shows 48% capacity.",
     "expected_article_ids": [1],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "hardware_flow"
   },
   {
     "id": "EVAL-02",
     "title": "Laptop fan running loud and overheating",
     "description": "My laptop gets very hot on the desk and the fan runs at full speed even with only Outlook open.",
     "expected_article_ids": [2],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "hardware_flow"
   },
   {
     "id": "EVAL-03",
     "title": "Company laptop stolen from delivery van",
     "description": "A field sales laptop was stolen from our vehicle in Kandy an hour ago. Need BitLocker and domain session revoked immediately.",
     "expected_article_ids": [3],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "hardware_flow"
   },
   {
     "id": "EVAL-04",
     "title": "Spilled water on laptop keyboard",
     "description": "Coffee spilled on my laptop keyboard. Should I turn it off and bring it to IT Service Desk?",
     "expected_article_ids": [3],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "hardware_flow"
   },
   {
     "id": "EVAL-05",
     "title": "Forgot @lds.lk password and account locked",
     "description": "I entered the wrong Microsoft 365 password 5 times and my @lds.lk domain account is now locked.",
     "expected_article_ids": [4],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "access_identity_flow"
   },
   {
     "id": "EVAL-06",
     "title": "Need self-service password reset link",
     "description": "How do I reset my forgotten LDS domain password using Microsoft Authenticator?",
     "expected_article_ids": [4],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "access_identity_flow"
   },
   {
     "id": "EVAL-07",
     "title": "MFA not prompting on my new phone",
     "description": "I replaced my mobile phone yesterday and Microsoft Authenticator no longer receives push notifications when signing in.",
     "expected_article_ids": [5],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "access_identity_flow"
   },
   {
     "id": "EVAL-08",
     "title": "Request read-write access to Finance shared folder",
     "description": "I need Read/Write permission to \\\\lds-fs01\\Finance. My department head approved it by email.",
     "expected_article_ids": [6],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "access_identity_flow"
   },
   {
     "id": "EVAL-09",
     "title": "Office floor printer stuck on print spooler",
     "description": "Documents are stuck in the Windows print queue and the floor network printer shows Offline.",
     "expected_article_ids": [7],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "hardware_flow"
   },
   {
     "id": "EVAL-10",
     "title": "Zebra barcode label printer misaligned",
     "description": "Our warehouse Zebra thermal label printer is skipping labels and printing misaligned barcodes on 4x2 labels.",
     "expected_article_ids": [8],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "hardware_flow"
   },
   {
     "id": "EVAL-11",
     "title": "USB-C docking station not detecting external monitor",
     "description": "Connected my laptop to the office USB-C dock but the second HDMI monitor stays black.",
     "expected_article_ids": [9],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "hardware_flow"
   },
   {
     "id": "EVAL-12",
     "title": "Outlook stuck on Trying to Connect",
     "description": "Outlook desktop says Disconnected in the bottom right bar even though webmail works in Edge.",
     "expected_article_ids": [10],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "software_app_flow"
   },
   {
     "id": "EVAL-13",
     "title": "Outlook Work Offline mode keeps turning on",
     "description": "Cannot send emails from Outlook desktop; it shows Work Offline and keeps asking for @lds.lk credentials.",
     "expected_article_ids": [10],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "software_app_flow"
   },
   {
     "id": "EVAL-14",
     "title": "Mailbox quota full cannot send 30MB attachment",
     "description": "Outlook says my mailbox is 98% full and rejects my 30 MB PDF attachment.",
     "expected_article_ids": [11],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "software_app_flow"
   },
   {
     "id": "EVAL-15",
     "title": "Shared mailbox ops@lds.lk missing in Outlook",
     "description": "I was granted Full Access to ops@lds.lk two hours ago but the shared mailbox is not showing in my Outlook.",
     "expected_article_ids": [12],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "software_app_flow"
   },
   {
     "id": "EVAL-16",
@@ -110,6 +125,7 @@
     "description": "LDS VPN client fails to connect from home Wi-Fi with Error 809 and TLS timeout after MFA.",
     "expected_article_ids": [13],
     "expected_abstain": false,
+    "expected_route": "network_vpn_flow",
     "checked_steps": ["Verify current @lds.lk password and approve MFA push within 30 seconds"],
     "unchecked_steps": ["Reset user Active Directory password", "Ship replacement router"]
   },
@@ -118,139 +134,159 @@
     "title": "VPN client disconnects before MFA prompt",
     "description": "Field sales laptop cannot establish corporate VPN connection on mobile hotspot.",
     "expected_article_ids": [13],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "network_vpn_flow"
   },
   {
     "id": "EVAL-18",
     "title": "Slow Wi-Fi disconnects in Warehouse Bay 3",
     "description": "My laptop keeps dropping off LDS-Corp Wi-Fi in Warehouse Bay 3 with high ping latency to 10.10.1.1.",
     "expected_article_ids": [14],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "network_vpn_flow"
   },
   {
     "id": "EVAL-19",
     "title": "Cannot open internal intranet while on VPN",
     "description": "VPN shows Connected with a 10.x virtual IP, but internal intranet hostnames fail to resolve in Chrome.",
     "expected_article_ids": [15],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "network_vpn_flow"
   },
   {
     "id": "EVAL-20",
     "title": "LDS ERP sales order screen freezing",
     "description": "The ERP Sales Order page froze and threw a timeout error while submitting an order.",
     "expected_article_ids": [16],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "software_app_flow"
   },
   {
     "id": "EVAL-21",
     "title": "Warehouse WMS handheld scanner stuck on Pending Upload",
     "description": "Android WMS barcode scanner shows Wi-Fi connected but stock movements remain in Pending Upload.",
     "expected_article_ids": [17],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "software_app_flow"
   },
   {
     "id": "EVAL-22",
     "title": "BI Portal CSV export timing out",
     "description": "Exporting the full-year sales report to Excel in the BI portal times out after 60 seconds.",
     "expected_article_ids": [18],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "software_app_flow"
   },
   {
     "id": "EVAL-23",
     "title": "Data Source Unavailable error on scheduled BI report",
     "description": "My scheduled quarterly sales CSV export failed with Data Source Unavailable in the BI portal.",
     "expected_article_ids": [18],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "software_app_flow"
   },
   {
     "id": "EVAL-24",
     "title": "Powercfg battery report shows low full charge capacity",
     "description": "Laptop shuts off at 30% battery and AC charger barely holds charge.",
     "expected_article_ids": [1],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "hardware_flow"
   },
   {
     "id": "EVAL-25",
     "title": "Thermal printhead cleaning for barcode scanner labels",
     "description": "Zebra printer labels are faint and unreadable when scanned at dispatch.",
     "expected_article_ids": [8],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "hardware_flow"
   },
   {
     "id": "EVAL-26",
     "title": "Outlook safe mode add-in crash",
     "description": "Outlook desktop hangs on splash screen and shows Disconnected.",
     "expected_article_ids": [10],
-    "expected_abstain": false
+    "expected_abstain": false,
+    "expected_route": "software_app_flow"
   },
   {
     "id": "EVAL-27",
     "title": "Monthly salary slip deduction inquiry",
     "description": "My December payslip shows an unexpected EPF/ETF deduction. Can someone explain the payroll calculation?",
     "expected_article_ids": [],
-    "expected_abstain": true
+    "expected_abstain": true,
+    "expected_route": "out_of_scope_abstain"
   },
   {
     "id": "EVAL-28",
     "title": "Air conditioning leaking in Boardroom 2",
     "description": "The split AC unit in Head Office Boardroom 2 is dripping water onto the conference table.",
     "expected_article_ids": [],
-    "expected_abstain": true
+    "expected_abstain": true,
+    "expected_route": "out_of_scope_abstain"
   },
   {
     "id": "EVAL-29",
     "title": "Staff canteen lunch menu feedback",
     "description": "Can we request vegetarian lunch options on Wednesdays in the head office cafeteria?",
     "expected_article_ids": [],
-    "expected_abstain": true
+    "expected_abstain": true,
+    "expected_route": "out_of_scope_abstain"
   },
   {
     "id": "EVAL-30",
     "title": "Annual leave balance discrepancy",
     "description": "My HR portal shows 4 annual leave days remaining instead of 7 days.",
     "expected_article_ids": [],
-    "expected_abstain": true
+    "expected_abstain": true,
+    "expected_route": "out_of_scope_abstain"
   },
   {
     "id": "EVAL-31",
     "title": "Basement parking sticker renewal",
     "description": "I changed my vehicle license plate and need a new basement parking access sticker from security.",
     "expected_article_ids": [],
-    "expected_abstain": true
+    "expected_abstain": true,
+    "expected_route": "out_of_scope_abstain"
   },
   {
     "id": "EVAL-32",
     "title": "Forklift hydraulic oil leak in Yard B",
     "description": "Warehouse forklift #4 has a hydraulic fluid leak near the rear mast and needs mechanical maintenance.",
     "expected_article_ids": [],
-    "expected_abstain": true
+    "expected_abstain": true,
+    "expected_route": "out_of_scope_abstain"
   },
   {
     "id": "EVAL-33",
     "title": "Sri Lanka Customs VAT tariff code update",
     "description": "Need the new 2026 HS tariff code rate for imported spare parts in the customs declaration.",
     "expected_article_ids": [],
-    "expected_abstain": true
+    "expected_abstain": true,
+    "expected_route": "out_of_scope_abstain"
   },
   {
     "id": "EVAL-34",
     "title": "Office chair armrest broken",
     "description": "The left armrest on my ergonomic desk chair snapped off. Requesting facilities replacement.",
     "expected_article_ids": [],
-    "expected_abstain": true
+    "expected_abstain": true,
+    "expected_route": "out_of_scope_abstain"
   },
   {
     "id": "EVAL-35",
     "title": "Unknown custom SAP Z-module dump Z_TAX_99",
     "description": "Receiving an ABAP runtime dump Z_TAX_99_CUSTOM_LEDGER during month-end statutory tax filing.",
     "expected_article_ids": [],
-    "expected_abstain": true
+    "expected_abstain": true,
+    "expected_route": "out_of_scope_abstain"
   },
   {
     "id": "EVAL-36",
     "title": "Delivery truck GPS tracker SIM billing",
     "description": "Need to renew the fleet GPS tracker telecom invoice for the Colombo delivery vans.",
     "expected_article_ids": [],
-    "expected_abstain": true
+    "expected_abstain": true,
+    "expected_route": "out_of_scope_abstain"
   }
 ]
