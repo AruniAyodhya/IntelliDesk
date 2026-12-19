@@ -12,6 +12,7 @@ import { TicketWorkspace } from "../pages/Support/TicketWorkspace";
 import { ReportsDashboard } from "../pages/Admin/Reports";
 import { KBManager } from "../pages/Admin/KBManager";
 import { UsersManagement } from "../pages/Admin/Users";
+import { AutonomySettings } from "../pages/Admin/AutonomySettings";
 import { Profile } from "../pages/Profile/Profile";
 
 export const PrivateRoute: React.FC = () => {
@@ -85,6 +86,7 @@ export const AppRoutes: React.FC = () => {
 
             <Route element={<RoleRoute allowedRoles={["Admin"]} />}>
               <Route path="/admin" element={<UsersManagement />} />
+              <Route path="/admin/autonomy" element={<AutonomySettings />} />
             </Route>
           </Route>
         </Route>

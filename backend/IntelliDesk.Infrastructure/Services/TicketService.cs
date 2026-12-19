@@ -1360,6 +1360,29 @@ public class TicketService : ITicketService
 
         await db.SaveChangesAsync(cancellationToken);
 
+        // Evaluate bounded autonomy policy without failing AI analysis save on policy error
+        try
+        {
+            var runId = Guid.NewGuid().ToString("N");
+            await using var policyScope = _scopeFactory.CreateAsyncScope();
+            var policyService = policyScope.ServiceProvider.GetRequiredService<IAutonomyPolicyService>();
+            await policyService.EvaluateAndApplyAsync(ticketId, result, runId, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Autonomy policy evaluation failed for ticket ID {TicketId}.", ticketId);
+            db.AuditLogs.Add(new AuditLog
+            {
+                UserId = null,
+                Action = "AGENT_POLICY_ERROR",
+                EntityType = "Ticket",
+                EntityId = ticketId.ToString(),
+                Details = Truncate($"Policy error: {ex.Message}", 1800),
+                CreatedAt = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
         return new AiAnalysisSummaryDto
         {
             AnalysisId = analysis.AnalysisId,

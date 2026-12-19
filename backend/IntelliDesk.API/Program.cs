@@ -98,6 +98,7 @@ builder.Services.AddScoped<IKnowledgeService, KnowledgeService>();
 builder.Services.AddScoped<IAdminService, AdminService>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
 builder.Services.AddScoped<IReportService, ReportService>();
+builder.Services.AddScoped<IAutonomyPolicyService, AutonomyPolicyService>();
 
 // Configure JWT Bearer Authentication & Authorization
 builder.Services.AddAuthentication(options =>

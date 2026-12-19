@@ -19,3 +19,8 @@ public class BusinessRuleException : Exception
 {
     public BusinessRuleException(string message) : base(message) { }
 }
+
+public class ConflictException : Exception
+{
+    public ConflictException(string message) : base(message) { }
+}

@@ -8,6 +8,7 @@ import {
   LogOut,
   PieChart,
   Settings,
+  Shield,
   User as UserIcon,
 } from "lucide-react";
 import apiClient, { resolveAssetUrl } from "../../api/apiClient";
@@ -155,10 +156,16 @@ export const Navbar: React.FC = () => {
               )}
 
               {isAdmin && (
-                <NavLink to="/admin" className={navLinkClass}>
-                  <Settings className="w-4 h-4" />
-                  <span>Admin Settings</span>
-                </NavLink>
+                <>
+                  <NavLink to="/admin" end className={navLinkClass}>
+                    <Settings className="w-4 h-4" />
+                    <span>Admin Settings</span>
+                  </NavLink>
+                  <NavLink to="/admin/autonomy" className={navLinkClass}>
+                    <Shield className="w-4 h-4" />
+                    <span>AI Autonomy</span>
+                  </NavLink>
+                </>
               )}
             </nav>
           </div>

@@ -1,7 +1,7 @@
 import json
 from typing import Any
 
-from groq import Groq
+from groq import APIStatusError, Groq, NotFoundError
 from pydantic import ValidationError
 
 from app.agent.flows import RouteConfig
@@ -64,7 +64,7 @@ class LlmService:
     def __init__(
         self,
         api_key: str,
-        model_name: str = "llama-3.3-70b-versatile",
+        model_name: str = "openai/gpt-oss-120b",
         min_similarity: float = 0.40,
         temp_structured: float = 0.1,
         temp_email: float = 0.25,
@@ -291,12 +291,17 @@ Return JSON with exact keys:
             {"role": "user", "content": user_prompt},
         ]
         for attempt in range(2):
-            completion = client.chat.completions.create(
-                model=self.model_name,
-                temperature=self.temp_structured,
-                response_format={"type": "json_object"},
-                messages=messages,  # type: ignore[arg-type]
-            )
+            try:
+                completion = client.chat.completions.create(
+                    model=self.model_name,
+                    temperature=self.temp_structured,
+                    response_format={"type": "json_object"},
+                    messages=messages,  # type: ignore[arg-type]
+                )
+            except NotFoundError as exc:
+                raise RuntimeError(f"Groq model '{self.model_name}' not found (404). Update GROQ_MODEL in .env.") from exc
+            except APIStatusError as exc:
+                raise RuntimeError(f"Groq API error ({exc.status_code}) for model '{self.model_name}'.") from exc
             raw = completion.choices[0].message.content or "{}"
             try:
                 return LlmTicketOutput.model_validate_json(raw)
@@ -361,26 +366,31 @@ Return JSON with exact keys:
         client = self._require_client()
         kb_context = self._format_kb_context(retrieved_articles)
 
-        completion = client.chat.completions.create(
-            model=self.model_name,
-            temperature=self.temp_structured,
-            response_format={"type": "json_object"},
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "You are an IT support assistant. Summarize troubleshooting guidance grounded ONLY "
-                        "in the provided <kb_article> blocks. Cite KB IDs where helpful. "
-                        "Do not fabricate URLs, phone numbers, or IPs. "
-                        "Return JSON: {\"suggested_draft\": \"...\"}."
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": f"<query>{query}</query>\n\n{kb_context}",
-                },
-            ],
-        )
+        try:
+            completion = client.chat.completions.create(
+                model=self.model_name,
+                temperature=self.temp_structured,
+                response_format={"type": "json_object"},
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are an IT support assistant. Summarize troubleshooting guidance grounded ONLY "
+                            "in the provided <kb_article> blocks. Cite KB IDs where helpful. "
+                            "Do not fabricate URLs, phone numbers, or IPs. "
+                            "Return JSON: {\"suggested_draft\": \"...\"}."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": f"<query>{query}</query>\n\n{kb_context}",
+                    },
+                ],
+            )
+        except NotFoundError as exc:
+            raise RuntimeError(f"Groq model '{self.model_name}' not found (404). Update GROQ_MODEL in .env.") from exc
+        except APIStatusError as exc:
+            raise RuntimeError(f"Groq API error ({exc.status_code}) for model '{self.model_name}'.") from exc
 
         raw_content = completion.choices[0].message.content or "{}"
         parsed = json.loads(raw_content)
@@ -436,15 +446,20 @@ Return JSON with exact keys:
 {steps_xml}
 </selected_steps>"""
 
-        completion = client.chat.completions.create(
-            model=self.model_name,
-            temperature=self.temp_email,
-            response_format={"type": "json_object"},
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-        )
+        try:
+            completion = client.chat.completions.create(
+                model=self.model_name,
+                temperature=self.temp_email,
+                response_format={"type": "json_object"},
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+            )
+        except NotFoundError as exc:
+            raise RuntimeError(f"Groq model '{self.model_name}' not found (404). Update GROQ_MODEL in .env.") from exc
+        except APIStatusError as exc:
+            raise RuntimeError(f"Groq API error ({exc.status_code}) for model '{self.model_name}'.") from exc
 
         raw_content = completion.choices[0].message.content or "{}"
         parsed = json.loads(raw_content)

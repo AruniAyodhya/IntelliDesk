@@ -80,7 +80,7 @@ async def run_agentic_context_loop(
     requester_id: str | None = None,
     exclude_ticket_id: str | None = None,
     api_key: str = "",
-    model_name: str = "llama-3.3-70b-versatile",
+    model_name: str = "openai/gpt-oss-20b",
     temperature: float = 0.0,
     max_steps: int = 3,
     total_budget_sec: float = 25.0,

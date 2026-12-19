@@ -69,6 +69,84 @@ public class AiAnalyseTicketResponse
 
     [JsonPropertyName("stripped_citations")]
     public List<string> StrippedCitations { get; set; } = new();
+
+    [JsonPropertyName("route_selected")]
+    public string? RouteSelected { get; set; }
+
+    [JsonPropertyName("route_confidence")]
+    public decimal? RouteConfidence { get; set; }
+
+    [JsonPropertyName("routing_reason")]
+    public string? RoutingReason { get; set; }
+
+    [JsonPropertyName("recommended_queue")]
+    public string? RecommendedQueue { get; set; }
+
+    [JsonPropertyName("suggested_sla_tier")]
+    public string? SuggestedSlaTier { get; set; }
+
+    [JsonPropertyName("injection_flagged")]
+    public bool InjectionFlagged { get; set; }
+
+    [JsonPropertyName("safety_flags")]
+    public List<string> SafetyFlags { get; set; } = new();
+
+    [JsonPropertyName("possible_duplicate_tickets")]
+    public List<AiDuplicateTicketHintDto> PossibleDuplicateTickets { get; set; } = new();
+
+    [JsonPropertyName("queue_snapshot")]
+    public AiQueueSnapshotDto? QueueSnapshot { get; set; }
+
+    [JsonPropertyName("evaluator_passed")]
+    public bool? EvaluatorPassed { get; set; }
+
+    [JsonPropertyName("evaluator_verdict")]
+    public AiEvaluatorVerdictDto? EvaluatorVerdict { get; set; }
+
+    [JsonPropertyName("manual_review_required")]
+    public bool ManualReviewRequired { get; set; }
+
+    [JsonPropertyName("revision_count")]
+    public int RevisionCount { get; set; }
+}
+
+public class AiDuplicateTicketHintDto
+{
+    [JsonPropertyName("ticketRef")]
+    public string TicketRef { get; set; } = string.Empty;
+
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    [JsonPropertyName("category")]
+    public string Category { get; set; } = string.Empty;
+
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = string.Empty;
+}
+
+public class AiQueueSnapshotDto
+{
+    [JsonPropertyName("category")]
+    public string Category { get; set; } = string.Empty;
+
+    [JsonPropertyName("openTicketCount")]
+    public int OpenTicketCount { get; set; }
+
+    [JsonPropertyName("defaultSlaTier")]
+    public string DefaultSlaTier { get; set; } = string.Empty;
+}
+
+public class AiEvaluatorVerdictDto
+{
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = string.Empty;
+
+    [JsonPropertyName("score")]
+    public decimal? Score { get; set; }
+
+    [JsonPropertyName("revision_summary")]
+    public string? RevisionSummary { get; set; }
 }
 
 public class AiCitedArticleDto

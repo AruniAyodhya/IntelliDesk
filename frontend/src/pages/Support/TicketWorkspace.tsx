@@ -23,6 +23,7 @@ import {
   XCircle,
 } from "lucide-react";
 import axios from "axios";
+import { AutonomyActionsSection } from "../../components/Support/AutonomyActionsSection";
 import apiClient from "../../api/apiClient";
 import { PriorityBadge, StatusBadge } from "../../components/Common/Badges";
 import { useAuth } from "../../context/AuthContext";
@@ -901,6 +902,14 @@ export const TicketWorkspace: React.FC = () => {
                 <RefreshCw className="w-3.5 h-3.5" />
               </button>
             </div>
+
+            {ticket && (
+              <AutonomyActionsSection
+                ticketId={ticket.ticketId}
+                refreshSignal={ticket.latestAiAnalysis?.analysisId ?? 0}
+                onActionApplied={fetchWorkspaceData}
+              />
+            )}
 
             {!ai ? (
               <div className="rounded-lg border border-ai-border/30 bg-white/80 p-4 space-y-3">

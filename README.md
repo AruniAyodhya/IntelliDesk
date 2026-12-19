@@ -11,7 +11,7 @@ IntelliDesk is an internal enterprise IT Service Management (ITSM) portal design
 | **Frontend** | React 19, TypeScript, Vite, Tailwind CSS, Recharts, Lucide | Role-based UI for Employees, IT Support Analysts, and Admins |
 | **Backend API** | ASP.NET Core 8 (Clean Architecture: `Domain`, `Application`, `Infrastructure`, `API`) | JWT authentication, RBAC, ticket lifecycle, file uploads, audit logging, KB sync, and AI verification/orchestration |
 | **Database** | Oracle Database Free (`gvenzl/oracle-free:23-slim`) + Oracle EF Core | System of record for users, tickets, history, comments, attachments, KB articles, AI analyses (`CitedArticlesJson` stored as `NCLOB`), and audit logs |
-| **AI Microservice** | Python FastAPI, `sentence-transformers` (`all-MiniLM-L6-v2`), NumPy, pure-Python BM25 + RRF, Groq (`llama-3.3-70b-versatile`) | Hybrid RAG retrieval, dynamic KB reindexing, constrained Groq prompting, strict Pydantic validation, and guarded drafting |
+| **AI Microservice** | Python FastAPI, `sentence-transformers` (`all-MiniLM-L6-v2`), NumPy, pure-Python BM25 + RRF, Groq (`openai/gpt-oss-120b`) | Hybrid RAG retrieval, dynamic KB reindexing, constrained Groq prompting, strict Pydantic validation, and guarded drafting |
 
 ---
 

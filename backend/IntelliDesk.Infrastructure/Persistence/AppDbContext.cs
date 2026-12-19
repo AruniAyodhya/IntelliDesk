@@ -21,6 +21,8 @@ public class AppDbContext : DbContext
     public DbSet<AiAnalysis> AiAnalyses => Set<AiAnalysis>();
     public DbSet<AiAnalysisSource> AiAnalysisSources => Set<AiAnalysisSource>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<AgentSettings> AgentSettings => Set<AgentSettings>();
+    public DbSet<AgentActionProposal> AgentActionProposals => Set<AgentActionProposal>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -202,6 +204,38 @@ public class AppDbContext : DbContext
             e.Property(x => x.IpAddress).HasMaxLength(45);
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.EntityType, x.EntityId, x.CreatedAt });
+        });
+
+        // 15. AGENT_SETTINGS (singleton row Id = 1)
+        modelBuilder.Entity<AgentSettings>(e =>
+        {
+            e.ToTable("AGENT_SETTINGS");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Mode).HasMaxLength(30).IsRequired();
+            e.Property(x => x.MinAutoExecuteConfidence).HasPrecision(5, 4);
+            e.Property(x => x.MinAutoExecuteSimilarity).HasPrecision(5, 4);
+            e.HasOne(x => x.UpdatedByUser).WithMany().HasForeignKey(x => x.UpdatedByUserId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // 16. AGENT_ACTION_PROPOSALS
+        modelBuilder.Entity<AgentActionProposal>(e =>
+        {
+            e.ToTable("AGENT_ACTION_PROPOSALS");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.RunId).HasMaxLength(64).IsRequired();
+            e.Property(x => x.IdempotencyKey).HasMaxLength(160).IsRequired();
+            e.HasIndex(x => x.IdempotencyKey).IsUnique();
+            e.Property(x => x.ActionType).HasMaxLength(50).IsRequired();
+            e.Property(x => x.Status).HasMaxLength(30).IsRequired();
+            e.Property(x => x.PayloadJson).HasColumnType("NCLOB").IsRequired();
+            e.Property(x => x.PreviousStateJson).HasColumnType("NCLOB");
+            e.Property(x => x.Reason).HasMaxLength(1000).IsRequired();
+            e.Property(x => x.CalibratedConfidence).HasPrecision(5, 4);
+            e.Property(x => x.MaxSimilarity).HasPrecision(5, 4);
+            e.HasOne(x => x.Ticket).WithMany().HasForeignKey(x => x.TicketId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.DecidedByUser).WithMany().HasForeignKey(x => x.DecidedByUserId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => new { x.TicketId, x.CreatedAt });
         });
     }
 }
